@@ -32,5 +32,14 @@ Run before committing (they are what CI runs):
 ./gradlew testDebugUnitTest lintDebug
 ```
 
-Kotlin warnings are errors. On Windows, wrap Gradle runs in the compute
+Kotlin warnings are errors.
+
+To see the UI without a tablet or Home Assistant, render the debug previews
+(`app/src/debug/.../preview/Previews.kt`, a made-up site on a fake
+`HomeAssistant`) with the Android CLI, and look at the PNGs:
+
+```sh
+android preview list --build-working-dir=app
+android preview render --build-working-dir=app -o <dir> --fqn=<name from list>
+``` On Windows, wrap Gradle runs in the compute
 budget (`srmctl run --slots 4 --low ...`) with `--max-workers=4`.

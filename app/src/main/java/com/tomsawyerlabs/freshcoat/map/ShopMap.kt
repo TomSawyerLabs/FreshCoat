@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -279,17 +280,19 @@ private fun BarToggle(
         state == ZoneState.On -> Modifier.border(2.dp, Palette.amber, shape)
         else -> Modifier.border(1.dp, Palette.divider, shape)
     }
-    Box(
-        modifier
-            .clip(shape)
-            .background(if (state == ZoneState.On) Palette.amber.copy(alpha = 0.12f) else Color.Transparent)
-            .then(border)
-            .clickable(onClickLabel = "${zone.name}: turn ${next.label.lowercase()}") {
-                action.run(next, domain, service, zone.serviceData(next))
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        StatusChip(statusText(state, action.error), action.error != null, Modifier, em * 0.7f)
+    Box(modifier, contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .clip(shape)
+                .background(if (state == ZoneState.On) Palette.amber.copy(alpha = 0.12f) else Color.Transparent)
+                .then(border)
+                .clickable(onClickLabel = "${zone.name}: turn ${next.label.lowercase()}") {
+                    action.run(next, domain, service, zone.serviceData(next))
+                },
+        )
+        // Outside the clipped bar, and free to be wider than a narrow (rotated) one.
+        StatusChip(statusText(state, action.error), action.error != null, Modifier.wrapContentSize(unbounded = true), em * 0.7f)
     }
 }
 

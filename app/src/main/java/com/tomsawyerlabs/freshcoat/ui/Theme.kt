@@ -1,8 +1,11 @@
 package com.tomsawyerlabs.freshcoat.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 
 /** The colours the Lovelace dashboard used, so the door looks the same. */
@@ -38,6 +41,8 @@ fun FreshCoatTheme(content: @Composable () -> Unit) {
             outline = Palette.divider,
             error = Palette.error,
         ),
-        content = content,
-    )
+    ) {
+        // The Surface sets the content colour, so plain Text is light on dark.
+        Surface(Modifier.fillMaxSize(), color = Palette.background, content = content)
+    }
 }

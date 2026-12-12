@@ -56,7 +56,7 @@ interface Host {
 @Composable
 fun Root(controller: AppController, host: Host) {
     val state by controller.state.collectAsState()
-    Box(Modifier.fillMaxSize().background(Palette.background)) {
+    Box(Modifier.fillMaxSize()) {
         when (val s = state) {
             AppState.Starting -> Centered("Starting…")
             is AppState.SignedOut -> LoginScreen(controller, s.message)
