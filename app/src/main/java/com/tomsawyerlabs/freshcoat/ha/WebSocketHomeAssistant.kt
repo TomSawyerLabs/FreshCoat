@@ -1,0 +1,299 @@
+package com.tomsawyerlabs.freshcoat.ha
+
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * [HomeAssistant] over HA's WebSocket API (`/api/websocket`).
+ *
+ * One connection at a time. It authenticates, subscribes to the watched
+ * entities with `subscribe_entities` (compressed state deltas), pings every
+ * [PING_MS], and on any failure drops every pending request, waits (1 s,
+ * doubling to 30 s) and starts again. A fresh subscription always starts from
+ * an empty state map, so a reconnect can't leave stale entities behind.
+ */
+class WebSocketHomeAssistant(
+    private val base: HttpUrl,
+    private val tokens: AccessTokens,
+    private val client: OkHttpClient,
+    private val scope: CoroutineScope,
+) : HomeAssistant {
+    private val _connection = MutableStateFlow<ConnectionState>(ConnectionState.Connecting)
+    override val connection: StateFlow<ConnectionState> = _connection.asStateFlow()
+
+    private val _states = MutableStateFlow<Map<String, EntityState>>(emptyMap())
+    override val states: StateFlow<Map<String, EntityState>> = _states.asStateFlow()
+
+    private val watched = MutableStateFlow<Set<String>>(emptySet())
+
+    // The connection loop and its children run one at a time on this.
+    private val confined = Dispatchers.Default.limitedParallelism(1)
+    private val nextId = AtomicInteger(1)
+    private val pending = ConcurrentHashMap<Int, CompletableDeferred<JsonElement?>>()
+
+    @Volatile private var socket: WebSocket? = null
+    private var loop: Job? = null
+
+    fun start() {
+        check(loop == null) { "already started" }
+        loop = scope.launch(confined) { run() }
+    }
+
+    fun stop() {
+        loop?.cancel()
+        socket?.close(1000, null)
+    }
+
+    override fun watch(entityIds: Set<String>) {
+        watched.value = entityIds
+    }
+
+    override suspend fun callService(domain: String, service: String, data: JsonObject) {
+        if (_connection.value != ConnectionState.Connected) throw NotConnectedException()
+        send(
+            buildJsonObject {
+                put("type", JsonPrimitive("call_service"))
+                put("domain", JsonPrimitive(domain))
+                put("service", JsonPrimitive(service))
+                put("service_data", data)
+            },
+        )
+    }
+
+    override suspend fun lovelaceConfig(urlPath: String): JsonObject {
+        awaitConnected()
+        val result = send(
+            buildJsonObject {
+                put("type", JsonPrimitive("lovelace/config"))
+                put("url_path", JsonPrimitive(urlPath))
+                put("force", JsonPrimitive(true))
+            },
+        )
+        return result?.jsonObject ?: throw HaException("Dashboard $urlPath has no config")
+    }
+
+    override suspend fun currentUser(): HaUser {
+        awaitConnected()
+        val user = send(buildJsonObject { put("type", JsonPrimitive("auth/current_user")) })?.jsonObject
+            ?: throw HaException("auth/current_user returned nothing")
+        return HaUser(
+            id = user.getValue("id").jsonPrimitive.content,
+            name = user.getValue("name").jsonPrimitive.content,
+            isAdmin = user["is_admin"]?.jsonPrimitive?.boolean == true,
+        )
+    }
+
+    private suspend fun awaitConnected() {
+        val state = _connection.first { it == ConnectionState.Connected || it is ConnectionState.AuthFailed }
+        if (state is ConnectionState.AuthFailed) throw HaException(state.reason)
+    }
+
+    /** Sends a command and waits for its `result`. */
+    private suspend fun send(command: JsonObject): JsonElement? {
+        val ws = socket ?: throw NotConnectedException()
+        val id = nextId.getAndIncrement()
+        val deferred = CompletableDeferred<JsonElement?>()
+        pending[id] = deferred
+        val sent = ws.send(JsonObject(command + ("id" to JsonPrimitive(id))).toString())
+        if (!sent) {
+            pending.remove(id)
+            throw NotConnectedException()
+        }
+        try {
+            return deferred.await()
+        } finally {
+            pending.remove(id)
+        }
+    }
+
+    private suspend fun run() {
+        var backoff = MIN_BACKOFF_MS
+        while (scope.isActive) {
+            try {
+                session { backoff = MIN_BACKOFF_MS }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: HaAuth.InvalidGrantException) {
+                _connection.value = ConnectionState.AuthFailed(e.message ?: "Login refused")
+                failPending("Login refused")
+                return
+            } catch (e: Exception) {
+                Log.w(TAG, "connection lost", e)
+                _connection.value = ConnectionState.Disconnected(e.message ?: e.javaClass.simpleName)
+            }
+            failPending("Connection lost")
+            socket = null
+            delay(backoff)
+            backoff = (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
+        }
+    }
+
+    private fun failPending(reason: String) {
+        pending.values.forEach { it.completeExceptionally(HaException(reason)) }
+        pending.clear()
+    }
+
+    private sealed interface Incoming {
+        data class Text(val text: String) : Incoming
+
+        data class Closed(val reason: String) : Incoming
+    }
+
+    /** One connection, from connect to failure. Throws when it ends. */
+    private suspend fun session(onAuthenticated: () -> Unit) = coroutineScope {
+        _connection.value = ConnectionState.Connecting
+        val incoming = Channel<Incoming>(Channel.UNLIMITED)
+        val wsUrl = base.newBuilder().encodedPath("/api/websocket").query(null).build()
+            .toString().replaceFirst("http", "ws")
+        val ws = client.newWebSocket(
+            Request.Builder().url(wsUrl).build(),
+            object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    incoming.trySend(Incoming.Text(text))
+                }
+
+                override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                    webSocket.close(1000, null)
+                    incoming.trySend(Incoming.Closed("closed by Home Assistant ($code $reason)"))
+                }
+
+                override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                    incoming.trySend(Incoming.Closed(t.message ?: t.javaClass.simpleName))
+                }
+            },
+        )
+        try {
+            // Only touched on [confined], so the subscriber and this loop never race.
+            var subscription: Int? = null
+            var lastPong = System.currentTimeMillis()
+            while (true) {
+                val message = when (val m = incoming.receive()) {
+                    is Incoming.Closed -> throw HaException(m.reason)
+                    is Incoming.Text -> Json.parseToJsonElement(m.text).jsonObject
+                }
+                when (message["type"]?.jsonPrimitive?.content) {
+                    "auth_required" -> ws.send(
+                        buildJsonObject {
+                            put("type", JsonPrimitive("auth"))
+                            put("access_token", JsonPrimitive(tokens.get()))
+                        }.toString(),
+                    )
+                    "auth_invalid" -> {
+                        tokens.invalidate()
+                        throw HaException("Access token refused: ${message["message"]?.jsonPrimitive?.content}")
+                    }
+                    "auth_ok" -> {
+                        socket = ws
+                        _connection.value = ConnectionState.Connected
+                        onAuthenticated()
+                        launch {
+                            watched.collect { ids ->
+                                subscription?.let { old ->
+                                    sendQuietly(ws, "unsubscribe_events", "subscription" to JsonPrimitive(old))
+                                }
+                                if (ids.isEmpty()) {
+                                    subscription = null
+                                    _states.value = emptyMap()
+                                    return@collect
+                                }
+                                val id = nextId.getAndIncrement()
+                                subscription = id
+                                _states.value = emptyMap()
+                                ws.send(
+                                    buildJsonObject {
+                                        put("id", JsonPrimitive(id))
+                                        put("type", JsonPrimitive("subscribe_entities"))
+                                        put("entity_ids", buildJsonArray { ids.sorted().forEach { add(JsonPrimitive(it)) } })
+                                    }.toString(),
+                                )
+                            }
+                        }
+                        launch {
+                            while (true) {
+                                delay(PING_MS)
+                                if (System.currentTimeMillis() - lastPong > PING_MS + PONG_GRACE_MS) {
+                                    incoming.trySend(Incoming.Closed("no answer to ping"))
+                                    return@launch
+                                }
+                                sendQuietly(ws, "ping")
+                            }
+                        }
+                    }
+                    "pong" -> lastPong = System.currentTimeMillis()
+                    "event" -> {
+                        val id = message["id"]?.jsonPrimitive?.intOrNull
+                        if (id != null && id == subscription) {
+                            _states.value = CompressedStates.apply(_states.value, message.getValue("event").jsonObject)
+                        }
+                    }
+                    "result" -> {
+                        val id = message.getValue("id").jsonPrimitive.int
+                        val waiter = pending[id] ?: continue
+                        if (message["success"]?.jsonPrimitive?.boolean == true) {
+                            waiter.complete(message["result"])
+                        } else {
+                            val error = message["error"]?.jsonObject
+                            waiter.completeExceptionally(
+                                HaException(error?.get("message")?.jsonPrimitive?.content ?: "Home Assistant reported an error"),
+                            )
+                        }
+                    }
+                }
+            }
+        } finally {
+            socket = null
+            ws.cancel()
+            coroutineContext[Job]?.children?.forEach { it.cancel() }
+        }
+    }
+
+    private fun sendQuietly(ws: WebSocket, type: String, vararg fields: Pair<String, JsonElement>) {
+        ws.send(
+            buildJsonObject {
+                put("id", JsonPrimitive(nextId.getAndIncrement()))
+                put("type", JsonPrimitive(type))
+                fields.forEach { (k, v) -> put(k, v) }
+            }.toString(),
+        )
+    }
+
+    private companion object {
+        const val TAG = "FreshCoat/HA"
+        const val MIN_BACKOFF_MS = 1_000L
+        const val MAX_BACKOFF_MS = 30_000L
+        const val PING_MS = 20_000L
+        const val PONG_GRACE_MS = 10_000L
+    }
+}

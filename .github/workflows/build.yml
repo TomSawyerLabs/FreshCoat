@@ -1,0 +1,95 @@
+name: Build
+
+# Every push and PR: unit tests and lint. Pushes to master also build the
+# signed release APK and publish it as a GitHub Release with its pin.json.
+# Publishing a release does not deploy it: the tablets install whatever ops
+# pins (see README, "Updates").
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # versionCode is the commit count, so it needs the whole history.
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Unit tests and lint
+        run: ./gradlew --console=plain testDebugUnitTest lintDebug
+
+      - name: Upload test and lint reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: reports
+          path: app/build/reports/
+
+  release:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Build the signed release APK
+        env:
+          KEYSTORE_B64: ${{ secrets.FRESHCOAT_KEYSTORE_B64 }}
+          FRESHCOAT_KEYSTORE_PASSWORD: ${{ secrets.FRESHCOAT_KEYSTORE_PASSWORD }}
+          FRESHCOAT_KEY_ALIAS: ${{ secrets.FRESHCOAT_KEY_ALIAS }}
+          FRESHCOAT_KEY_PASSWORD: ${{ secrets.FRESHCOAT_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_B64" || { echo "::error::FRESHCOAT_KEYSTORE_B64 secret is not set"; exit 1; }
+          export FRESHCOAT_KEYSTORE="$RUNNER_TEMP/freshcoat.jks"
+          printf '%s' "$KEYSTORE_B64" | base64 -d > "$FRESHCOAT_KEYSTORE"
+          ./gradlew --console=plain assembleRelease
+
+      - name: Publish the release and its pin
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          code=$(git rev-list --count HEAD)
+          name=$(git rev-parse --short=12 HEAD)
+          tag="build-$code"
+          apk="freshcoat-$code.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          sha=$(sha256sum "$apk" | cut -d' ' -f1)
+          url="https://github.com/${{ github.repository }}/releases/download/$tag/$apk"
+          jq -n --argjson code "$code" --arg name "$name" --arg url "$url" --arg sha "$sha" \
+            '{version_code: $code, version_name: $name, apk_url: $url, sha256: $sha}' > pin.json
+          cat pin.json
+          gh release create "$tag" "$apk" pin.json \
+            --target "$GITHUB_SHA" \
+            --title "Build $code ($name)" \
+            --notes "Not deployed until ops pins it. pin.json is the pin to copy into ops."

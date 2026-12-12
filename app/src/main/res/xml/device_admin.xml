@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Device Owner needs no listed policies for lock task, persistent home,
+     keyguard, status bar, global settings, reboot or silent installs. -->
+<device-admin>
+    <uses-policies />
+</device-admin>

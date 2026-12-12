@@ -1,0 +1,116 @@
+# FreshCoat
+
+A fast, dedicated Home Assistant panel for wall and shop tablets. It replaces
+the HA Companion app and a Lovelace dashboard with a native Android app
+(Kotlin + Jetpack Compose) that talks to HA's WebSocket API directly, and
+locks the tablet down as a kiosk.
+
+- **Main screen:** Gate, Bathroom, Lockup and All Lights, plus the thermostats.
+- **Shop map:** a to-scale map of the shop's light Ts, every channel drawn
+  live, with a toggle on each T's bar and Off / Half / On along each stem.
+- **Kiosk:** as Device Owner it's the home screen, starts on boot, pins
+  itself, hides the status bar, keeps the screen on, and updates itself.
+- **Admin escape hatch:** hold the top-left corner for 5 s, enter the PIN.
+
+Android 9 (API 28) or newer.
+
+## Nothing site-specific is in this repo
+
+The app is generic. You type the HA URL once at sign-in. Everything else
+(entity ids, scripts, the map, which tablet is a kiosk, the admin PIN's hash,
+the update URL) is read from Home Assistant after sign-in, from the raw
+config of a dashboard whose URL is `freshcoat`, under a `freshcoat` key.
+Its shape is [`SiteConfig`](app/src/main/java/com/tomsawyerlabs/freshcoat/config/SiteConfig.kt)
+and [`ShopMapConfig`](app/src/main/java/com/tomsawyerlabs/freshcoat/config/ShopMapConfig.kt);
+[the test fixture](app/src/test/java/com/tomsawyerlabs/freshcoat/Fixtures.kt)
+is a complete made-up example. Every key is required, unknown keys are
+errors, and a bad config stops the app with a message naming the key.
+
+To make it in HA: Settings → Dashboards → Add dashboard (URL `freshcoat`,
+not in the sidebar, not admin-only, since the tablets' users aren't admins),
+then ⋮ → Edit → ⋮ → Raw configuration editor, and paste the config. The app
+reloads it on every reconnect and from the admin panel.
+
+`devices` is keyed by the name of the HA user each tablet signs in as, so
+give each tablet its own non-admin HA user.
+
+The admin PIN's hash: `bun scripts/pin-hash.ts`, type the PIN, paste the
+output into `admin.pin_hash`.
+
+## Setting up a tablet
+
+One visit, with a laptop that has `adb` (Android platform-tools).
+
+1. **Developer options:** Settings → About tablet → tap **Build number**
+   seven times. Then Settings → System → Developer options → **USB
+   debugging** on.
+2. **Connect:** USB cable, `adb devices`, accept the prompt on the tablet.
+   Android 9 and 10 have no Wireless debugging; to finish over the network,
+   run `adb tcpip 5555`, unplug, and `adb connect <tablet-ip>:5555` (this
+   lasts until the tablet reboots, which is all setup needs).
+3. **No accounts:** Android only makes an app Device Owner on a tablet with
+   no accounts. Settings → Accounts → remove each. If one can't be removed,
+   factory reset and skip adding any.
+4. **Install** the APK from the latest
+   [release](https://github.com/TomSawyerLabs/FreshCoat/releases):
+   `adb install freshcoat-<build>.apk`
+5. **Make it Device Owner:**
+   `adb shell dpm set-device-owner com.tomsawyerlabs.freshcoat/.kiosk.KioskAdminReceiver`
+6. **Sign in:** open FreshCoat, enter the HA URL, then the tablet's HA
+   username and password. It locks down as soon as the config loads.
+7. **Developer options off** again (Settings → System → Developer options →
+   off). The undo of step 1.
+
+After that nobody needs to visit the tablet: it updates itself, and an
+admin can restart it from the admin panel.
+
+FreshCoat can't be uninstalled while it's Device Owner. To take a tablet
+out of service, factory reset it.
+
+## Updates
+
+CI builds every push to `master` and publishes a GitHub Release
+`build-<n>` holding the signed APK and a `pin.json`:
+
+```json
+{"version_code": 42, "version_name": "0123456789ab", "apk_url": "https://…/freshcoat-42.apk", "sha256": "…"}
+```
+
+A release is not a deploy. The tablets poll the pin URL named in the site
+config (`update.pin_url`), which ops publishes; to roll out a build, copy
+its `pin.json` into ops. A tablet installs a pin whose `version_code` is
+higher than its own, after checking the APK's SHA-256 against the pin and
+its signing certificate against the installed app's, once nobody has
+touched the screen for 2 minutes. Android never installs a lower
+`version_code`, so a rollback is a new commit (a revert) and a new pin.
+
+`version_code` is the number of commits on `master`, so builds only ever
+count up.
+
+## Building
+
+Needs JDK 17+ and the Android SDK (`local.properties` → `sdk.dir`).
+
+```bash
+./gradlew testDebugUnitTest   # unit tests
+./gradlew assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
+```
+
+Release builds need the signing key in the environment
+(`FRESHCOAT_KEYSTORE`, `FRESHCOAT_KEYSTORE_PASSWORD`, `FRESHCOAT_KEY_ALIAS`,
+`FRESHCOAT_KEY_PASSWORD`); CI takes them from the repo's secrets
+(`FRESHCOAT_KEYSTORE_B64` is the keystore, base64). An update must be
+signed with the same key as the installed app, so the keystore is backed up
+outside GitHub.
+
+## Layout
+
+- `ha/` — the `HomeAssistant` interface and its one backend,
+  `WebSocketHomeAssistant`; HA's login flow (`HaAuth`); the encrypted login
+  store.
+- `config/` — the site config read from HA.
+- `lights/` — Off / Half / On logic, the same rule as HA's `script.set_lights`.
+- `map/` — the shop map: geometry (`FloorPlan`), the FRC field, and drawing.
+- `kiosk/` — Device Owner policy, the admin PIN.
+- `update/` — self-update.
+- `ui/` — the screens.

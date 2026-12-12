@@ -1,0 +1,196 @@
+package com.tomsawyerlabs.freshcoat.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.tomsawyerlabs.freshcoat.AppController
+import com.tomsawyerlabs.freshcoat.AppState
+import com.tomsawyerlabs.freshcoat.ha.ConnectionState
+import com.tomsawyerlabs.freshcoat.ha.HomeAssistant
+import com.tomsawyerlabs.freshcoat.map.ShopMap
+import com.tomsawyerlabs.freshcoat.update.UpdateState
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+enum class Screen { Main, Lights }
+
+/** What the activity does on the app's behalf: the things only it can. */
+interface Host {
+    val isDeviceOwner: Boolean
+    val versionName: String
+    val versionCode: Long
+
+    fun openSettings()
+
+    fun reboot()
+}
+
+@Composable
+fun Root(controller: AppController, host: Host) {
+    val state by controller.state.collectAsState()
+    Box(Modifier.fillMaxSize().background(Palette.background)) {
+        when (val s = state) {
+            AppState.Starting -> Centered("Starting…")
+            is AppState.SignedOut -> LoginScreen(controller, s.message)
+            is AppState.Loading -> Column(Modifier.fillMaxSize()) {
+                ConnectionBanner(s.ha)
+                Centered("Loading the config from Home Assistant…")
+            }
+            is AppState.Broken -> Column(
+                Modifier.fillMaxSize().padding(32.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text("FreshCoat can't use its config", fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text(s.message, color = Palette.error)
+                Text("Fix the 'freshcoat' dashboard in Home Assistant, then try again.", color = Palette.textDim)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = controller::reloadConfig) { Text("Try again") }
+                    OutlinedButton(onClick = controller::signOut) { Text("Sign out") }
+                }
+            }
+            is AppState.Ready -> Ready(controller, s, host)
+        }
+    }
+}
+
+@Composable
+private fun Ready(controller: AppController, ready: AppState.Ready, host: Host) {
+    val states by ready.ha.states.collectAsState()
+    val lastTouch by controller.lastTouch.collectAsState()
+    val adminUntil by controller.adminUntil.collectAsState()
+    var screen by remember { mutableStateOf(Screen.Main) }
+    var askingPin by remember { mutableStateOf(false) }
+
+    // Back to the main screen after idle_return_seconds untouched.
+    LaunchedEffect(screen, lastTouch) {
+        if (screen == Screen.Main) return@LaunchedEffect
+        val idleFor = System.currentTimeMillis() - lastTouch
+        delay((ready.config.idleReturnSeconds * 1000L - idleFor).coerceAtLeast(0))
+        screen = Screen.Main
+    }
+
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
+        ConnectionBanner(ready.ha)
+        if (ready.profile.kiosk && !host.isDeviceOwner) {
+            Banner("Not Device Owner, so this tablet isn't locked down. See the setup steps in the FreshCoat README.")
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (screen) {
+                Screen.Main -> MainScreen(ready.config, states, ready.ha, onOpenLights = { screen = Screen.Lights })
+                Screen.Lights -> Column(Modifier.fillMaxSize()) {
+                    Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp)) {
+                        OutlinedButton(onClick = { screen = Screen.Main }) { Text("‹ Back") }
+                    }
+                    ShopMap(ready.config.shopMap, states, ready.ha, ready.profile.showMarker, Modifier.weight(1f).fillMaxWidth().padding(8.dp))
+                }
+            }
+        }
+    }
+
+    EscapeHatch(Modifier.align(Alignment.TopStart)) { askingPin = true }
+
+    if (askingPin && adminUntil == null) {
+        PinPad(check = { pin -> controller.tryUnlock(pin).also { if (it) askingPin = false } }, onCancel = { askingPin = false })
+    }
+    if (adminUntil != null) {
+        val update by ready.updater.state.collectAsState()
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        AdminPanel(
+            deviceName = ready.profile.name,
+            userName = ready.user.name,
+            versionName = host.versionName,
+            versionCode = host.versionCode,
+            deviceOwner = host.isDeviceOwner,
+            updateStatus = updateText(update),
+            onOpenSettings = host::openSettings,
+            onCheckUpdate = { scope.launch { ready.updater.check() } },
+            onReloadConfig = controller::reloadConfig,
+            onReboot = host::reboot,
+            onSignOut = controller::signOut,
+            onLock = controller::relock,
+        )
+    }
+    }
+}
+
+/** Hold the top-left corner for [HATCH_HOLD_MS] to get the PIN pad. */
+@Composable
+private fun EscapeHatch(modifier: Modifier, onTrigger: () -> Unit) {
+    Box(
+        modifier
+            .size(72.dp)
+            .semantics { contentDescription = "Admin: hold for five seconds" }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    val up = withTimeoutOrNull(HATCH_HOLD_MS) { waitForUpOrCancellation() }
+                    if (up == null) onTrigger()
+                }
+            },
+    )
+}
+
+private const val HATCH_HOLD_MS = 5_000L
+
+@Composable
+private fun ConnectionBanner(ha: HomeAssistant) {
+    val connection by ha.connection.collectAsState()
+    when (val c = connection) {
+        ConnectionState.Connected -> Unit
+        ConnectionState.Connecting -> Banner("Connecting to Home Assistant…")
+        is ConnectionState.Disconnected -> Banner("Reconnecting to Home Assistant… (${c.reason})")
+        is ConnectionState.AuthFailed -> Banner("Home Assistant refused the login: ${c.reason}")
+    }
+}
+
+@Composable
+private fun Banner(text: String) {
+    Text(
+        text,
+        color = Palette.text,
+        modifier = Modifier.fillMaxWidth().background(Palette.red.copy(alpha = 0.35f)).padding(horizontal = 16.dp, vertical = 8.dp),
+    )
+}
+
+@Composable
+private fun Centered(text: String) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(text, fontSize = 22.sp, color = Palette.textDim) }
+}
+
+private fun updateText(state: UpdateState): String = when (state) {
+    UpdateState.Idle -> "Updates: not checked yet"
+    is UpdateState.UpToDate -> "Updates: up to date"
+    is UpdateState.Ready -> "Update ${state.pin.versionName} (build ${state.pin.versionCode}) installs when the screen is left alone"
+    is UpdateState.Installing -> "Installing ${state.pin.versionName}…"
+    is UpdateState.Failed -> "Updates: ${state.message}"
+}

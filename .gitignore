@@ -1,0 +1,14 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+# Signing material never lives in the repo; CI gets it from GitHub secrets.
+*.jks
+*.keystore
+keystore.properties
+.env*
