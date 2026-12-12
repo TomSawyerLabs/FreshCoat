@@ -13,7 +13,7 @@ val commitSha: String = providers.exec { commandLine("git", "rev-parse", "--shor
     .standardOutput.asText.get().trim()
 
 // Release signing comes only from the environment (CI's GitHub secrets).
-val releaseKeystore: String? = System.getenv("FRESHCOAT_KEYSTORE")
+val releaseKeystore: String? = providers.environmentVariable("FRESHCOAT_KEYSTORE").orNull
 
 android {
     namespace = "com.tomsawyerlabs.freshcoat"
@@ -39,11 +39,12 @@ android {
         if (releaseKeystore != null) {
             create("release") {
                 storeFile = file(releaseKeystore)
-                storePassword = System.getenv("FRESHCOAT_KEYSTORE_PASSWORD")
+                storeType = "pkcs12"
+                storePassword = providers.environmentVariable("FRESHCOAT_KEYSTORE_PASSWORD").orNull
                     ?: error("FRESHCOAT_KEYSTORE_PASSWORD is required with FRESHCOAT_KEYSTORE")
-                keyAlias = System.getenv("FRESHCOAT_KEY_ALIAS")
+                keyAlias = providers.environmentVariable("FRESHCOAT_KEY_ALIAS").orNull
                     ?: error("FRESHCOAT_KEY_ALIAS is required with FRESHCOAT_KEYSTORE")
-                keyPassword = System.getenv("FRESHCOAT_KEY_PASSWORD")
+                keyPassword = providers.environmentVariable("FRESHCOAT_KEY_PASSWORD").orNull
                     ?: error("FRESHCOAT_KEY_PASSWORD is required with FRESHCOAT_KEYSTORE")
             }
         }
@@ -72,11 +73,20 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        allWarningsAsErrors = true
+    }
+}
+
 // An unsigned release APK can't update the installed app, so building one is
 // an error rather than a quiet fallback.
 tasks.matching { it.name == "assembleRelease" }.configureEach {
+    // A local, so the action captures a Boolean and not the script object
+    // (which the configuration cache can't store).
+    val signed = releaseKeystore != null
     doFirst {
-        if (releaseKeystore == null) {
+        if (!signed) {
             throw GradleException("Release builds need FRESHCOAT_KEYSTORE and its passwords in the environment")
         }
     }

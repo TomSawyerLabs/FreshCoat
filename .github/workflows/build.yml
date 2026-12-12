@@ -71,7 +71,7 @@ jobs:
           FRESHCOAT_KEY_PASSWORD: ${{ secrets.FRESHCOAT_KEY_PASSWORD }}
         run: |
           test -n "$KEYSTORE_B64" || { echo "::error::FRESHCOAT_KEYSTORE_B64 secret is not set"; exit 1; }
-          export FRESHCOAT_KEYSTORE="$RUNNER_TEMP/freshcoat.jks"
+          export FRESHCOAT_KEYSTORE="$RUNNER_TEMP/freshcoat-release.p12"
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$FRESHCOAT_KEYSTORE"
           ./gradlew --console=plain assembleRelease
 

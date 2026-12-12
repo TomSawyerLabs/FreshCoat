@@ -101,7 +101,7 @@ data class ShopMapConfig(
         }
     }
 
-    private companion object {
-        val WALLS = listOf("north", "south", "east", "west")
+    companion object {
+        private val WALLS = listOf("north", "south", "east", "west")
     }
 }

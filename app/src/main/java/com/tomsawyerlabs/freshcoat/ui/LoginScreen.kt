@@ -8,7 +8,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,7 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tomsawyerlabs.freshcoat.AppController
@@ -40,18 +43,20 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 @Composable
 fun LoginScreen(controller: AppController, message: String?) {
     val scope = rememberCoroutineScope()
-    var url by remember { mutableStateOf("https://") }
+    val url = rememberTextFieldState("https://")
     var base by remember { mutableStateOf<HttpUrl?>(null) }
     var form by remember { mutableStateOf<HaAuth.Step.Form?>(null) }
-    val values = remember { mutableStateMapOf<String, String>() }
+    // One text field per field of the current login step, keyed by name.
+    val values = remember { mutableStateMapOf<String, TextFieldState>() }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(message) }
 
     suspend fun handle(step: HaAuth.Step, at: HttpUrl) {
         when (step) {
             is HaAuth.Step.Form -> {
-                form = step
                 values.clear()
+                for (field in step.fields) values[field.name] = TextFieldState()
+                form = step
                 error = step.errors.values.firstOrNull()?.let(::loginError)
             }
             is HaAuth.Step.Done -> controller.signedIn(at, controller.auth.exchangeCode(at, step.code))
@@ -83,17 +88,16 @@ fun LoginScreen(controller: AppController, message: String?) {
             val current = form
             if (current == null) {
                 OutlinedTextField(
-                    value = url,
-                    onValueChange = { url = it.trim() },
+                    state = url,
                     label = { Text("Home Assistant URL") },
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Button(
                     enabled = !busy,
                     onClick = {
-                        val parsed = url.toHttpUrlOrNull()
+                        val parsed = url.text.toString().trim().toHttpUrlOrNull()
                         if (parsed == null || !parsed.isHttps) {
                             error = "Enter the https:// address of Home Assistant"
                         } else {
@@ -108,28 +112,31 @@ fun LoginScreen(controller: AppController, message: String?) {
             } else {
                 Text(base.toString(), color = Palette.textDim)
                 for (field in current.fields) {
-                    val secret = field.name == "password"
-                    OutlinedTextField(
-                        value = values[field.name] ?: "",
-                        onValueChange = { values[field.name] = it },
-                        label = { Text(fieldLabel(field.name)) },
-                        singleLine = true,
-                        visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = when {
-                                secret -> KeyboardType.Password
-                                field.name == "code" -> KeyboardType.NumberPassword
-                                else -> KeyboardType.Text
-                            },
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    val state = values.getValue(field.name)
+                    if (field.name == "password") {
+                        OutlinedSecureTextField(
+                            state = state,
+                            label = { Text(fieldLabel(field.name)) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        OutlinedTextField(
+                            state = state,
+                            label = { Text(fieldLabel(field.name)) },
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = if (field.name == "code") KeyboardType.NumberPassword else KeyboardType.Text,
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
                 Button(
                     enabled = !busy,
                     onClick = {
                         val at = base ?: return@Button
-                        attempt { handle(controller.auth.submit(at, current, values.toMap()), at) }
+                        val answers = values.mapValues { it.value.text.toString() }
+                        attempt { handle(controller.auth.submit(at, current, answers), at) }
                     },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("Sign in") }
