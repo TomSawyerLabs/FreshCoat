@@ -22,14 +22,14 @@ allowed only to `.local` names, and Android resolves those itself only
 from Android 12, so on older tablets type the https address. Everything else
 (entity ids, scripts, the map, which tablet is a kiosk, the admin PIN's hash,
 the update URL) is read from Home Assistant after sign-in, from the raw
-config of a dashboard whose URL is `freshcoat`, under a `freshcoat` key.
+config of a dashboard whose URL is `freshcoat-config`, under a `freshcoat` key.
 Its shape is [`SiteConfig`](app/src/main/java/com/tomsawyerlabs/freshcoat/config/SiteConfig.kt)
 and [`ShopMapConfig`](app/src/main/java/com/tomsawyerlabs/freshcoat/config/ShopMapConfig.kt);
 [the test fixture](app/src/test/java/com/tomsawyerlabs/freshcoat/Fixtures.kt)
 is a complete made-up example. Every key is required, unknown keys are
 errors, and a bad config stops the app with a message naming the key.
 
-To make it in HA: Settings → Dashboards → Add dashboard (URL `freshcoat`,
+To make it in HA: Settings → Dashboards → Add dashboard (URL `freshcoat-config`,
 not in the sidebar, not admin-only, since the tablets' users aren't admins),
 then ⋮ → Edit → ⋮ → Raw configuration editor, and paste the config. The app
 reloads it on every reconnect and from the admin panel.

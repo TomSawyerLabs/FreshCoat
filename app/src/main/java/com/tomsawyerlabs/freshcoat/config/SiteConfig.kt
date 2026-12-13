@@ -71,7 +71,8 @@ data class SiteConfig(
     }
 
     companion object {
-        const val DASHBOARD = "freshcoat"
+        /** HA requires a hyphen in a dashboard's URL. */
+        const val DASHBOARD = "freshcoat-config"
         const val KEY = "freshcoat"
 
         private val json = Json {

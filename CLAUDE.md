@@ -15,7 +15,7 @@ Native Android (Kotlin + Jetpack Compose) Home Assistant kiosk app. See
 ## This repo is public
 
 - No site config in the repo: entity ids, URLs, hostnames, user names and PIN
-  hashes live in the Home Assistant `freshcoat` dashboard. Tests use made-up
+  hashes live in the Home Assistant `freshcoat-config` dashboard. Tests use made-up
   ids only.
 - Release signing comes only from the environment (`FRESHCOAT_KEYSTORE`,
   `FRESHCOAT_KEYSTORE_PASSWORD`, `FRESHCOAT_KEY_ALIAS`,
