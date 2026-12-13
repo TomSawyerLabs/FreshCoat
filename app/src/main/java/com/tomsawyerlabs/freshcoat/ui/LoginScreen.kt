@@ -29,11 +29,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tomsawyerlabs.freshcoat.AppController
+import com.tomsawyerlabs.freshcoat.ha.DEFAULT_HA_URL
 import com.tomsawyerlabs.freshcoat.ha.HaAuth
+import com.tomsawyerlabs.freshcoat.ha.parseHaUrl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * Signs this tablet in to Home Assistant, once. The URL, then whatever HA's
@@ -43,7 +44,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 @Composable
 fun LoginScreen(controller: AppController, message: String?) {
     val scope = rememberCoroutineScope()
-    val url = rememberTextFieldState("https://")
+    val url = rememberTextFieldState(DEFAULT_HA_URL)
     var base by remember { mutableStateOf<HttpUrl?>(null) }
     var form by remember { mutableStateOf<HaAuth.Step.Form?>(null) }
     // One text field per field of the current login step, keyed by name.
@@ -97,9 +98,9 @@ fun LoginScreen(controller: AppController, message: String?) {
                 Button(
                     enabled = !busy,
                     onClick = {
-                        val parsed = url.text.toString().trim().toHttpUrlOrNull()
-                        if (parsed == null || !parsed.isHttps) {
-                            error = "Enter the https:// address of Home Assistant"
+                        val parsed = parseHaUrl(url.text.toString())
+                        if (parsed == null) {
+                            error = "Enter an https:// address, or http:// to a .local name"
                         } else {
                             attempt {
                                 base = parsed

@@ -16,7 +16,10 @@ Android 9 (API 28) or newer.
 
 ## Nothing site-specific is in this repo
 
-The app is generic. You type the HA URL once at sign-in. Everything else
+The app is generic. You give the HA URL once at sign-in; it starts filled
+in with HA's LAN default, `http://homeassistant.local:8123`. Plain http is
+allowed only to `.local` names, and Android resolves those itself only
+from Android 12, so on older tablets type the https address. Everything else
 (entity ids, scripts, the map, which tablet is a kiosk, the admin PIN's hash,
 the update URL) is read from Home Assistant after sign-in, from the raw
 config of a dashboard whose URL is `freshcoat`, under a `freshcoat` key.

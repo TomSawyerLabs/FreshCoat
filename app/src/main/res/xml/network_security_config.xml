@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    https everywhere, except plain http to `.local` hosts, so the sign-in
+    screen's default (http://homeassistant.local:8123) works on a LAN.
+    Keep in step with parseHaUrl() in ha/HaUrl.kt.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">local</domain>
+    </domain-config>
+</network-security-config>
