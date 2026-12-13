@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tomsawyerlabs.freshcoat.AppController
 import com.tomsawyerlabs.freshcoat.AppState
+import com.tomsawyerlabs.freshcoat.config.SiteConfig
 import com.tomsawyerlabs.freshcoat.ha.ConnectionState
 import com.tomsawyerlabs.freshcoat.ha.HomeAssistant
 import com.tomsawyerlabs.freshcoat.map.ShopMap
@@ -48,6 +49,9 @@ interface Host {
     val versionName: String
     val versionCode: Long
 
+    /** An HA URL handed over at setup, to prefill sign-in ([com.tomsawyerlabs.freshcoat.MainActivity.EXTRA_HA_URL]). */
+    val suggestedHaUrl: String?
+
     fun openSettings()
 
     fun reboot()
@@ -59,7 +63,7 @@ fun Root(controller: AppController, host: Host) {
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {
             AppState.Starting -> Centered("Starting…")
-            is AppState.SignedOut -> LoginScreen(controller, s.message)
+            is AppState.SignedOut -> LoginScreen(controller, s.message, host.suggestedHaUrl)
             is AppState.Loading -> Column(Modifier.fillMaxSize()) {
                 ConnectionBanner(s.ha)
                 Centered("Loading the config from Home Assistant…")
@@ -71,7 +75,7 @@ fun Root(controller: AppController, host: Host) {
             ) {
                 Text("FreshCoat can't use its config", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 Text(s.message, color = Palette.error)
-                Text("Fix the 'freshcoat' dashboard in Home Assistant, then try again.", color = Palette.textDim)
+                Text("Fix the '${SiteConfig.DASHBOARD}' dashboard in Home Assistant, then try again.", color = Palette.textDim)
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(onClick = controller::reloadConfig) { Text("Try again") }
                     OutlinedButton(onClick = controller::signOut) { Text("Sign out") }

@@ -7,6 +7,9 @@ import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -26,14 +29,17 @@ import kotlinx.coroutines.launch
  */
 class MainActivity : ComponentActivity() {
     private val app get() = application as FreshCoatApp
+    private var suggestedHaUrl by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        suggestedHaUrl = intent.getStringExtra(EXTRA_HA_URL)
         val versionInfo = packageManager.getPackageInfo(packageName, 0)
         val host = object : Host {
             override val isDeviceOwner get() = app.kiosk.isDeviceOwner
             override val versionName = versionInfo.versionName ?: "?"
             override val versionCode = versionInfo.longVersionCode
+            override val suggestedHaUrl get() = this@MainActivity.suggestedHaUrl
 
             override fun openSettings() {
                 startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -52,6 +58,12 @@ class MainActivity : ComponentActivity() {
                     .collect { (s, admin) -> applyPolicy(s, admin != null) }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.getStringExtra(EXTRA_HA_URL)?.let { suggestedHaUrl = it }
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -81,5 +93,13 @@ class MainActivity : ComponentActivity() {
             adminUnlocked -> kiosk.unlockForAdmin(this)
             else -> kiosk.relock(this)
         }
+    }
+
+    companion object {
+        /**
+         * Prefills the sign-in URL, so setup needn't type it:
+         * `adb shell am start -n com.tomsawyerlabs.freshcoat/.MainActivity --es ha_url https://…`
+         */
+        const val EXTRA_HA_URL = "ha_url"
     }
 }

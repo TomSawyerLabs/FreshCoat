@@ -11,11 +11,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,12 +41,16 @@ import okhttp3.HttpUrl
 /**
  * Signs this tablet in to Home Assistant, once. The URL, then whatever HA's
  * login flow asks for (username and password, and a code if the user has
- * two-factor on).
+ * two-factor on). The URL starts as [suggestedUrl] when setup handed one
+ * over, else HA's LAN default.
  */
 @Composable
-fun LoginScreen(controller: AppController, message: String?) {
+fun LoginScreen(controller: AppController, message: String?, suggestedUrl: String?) {
     val scope = rememberCoroutineScope()
-    val url = rememberTextFieldState(DEFAULT_HA_URL)
+    val url = rememberTextFieldState(suggestedUrl ?: DEFAULT_HA_URL)
+    LaunchedEffect(suggestedUrl) {
+        if (suggestedUrl != null) url.setTextAndPlaceCursorAtEnd(suggestedUrl)
+    }
     var base by remember { mutableStateOf<HttpUrl?>(null) }
     var form by remember { mutableStateOf<HaAuth.Step.Form?>(null) }
     // One text field per field of the current login step, keyed by name.

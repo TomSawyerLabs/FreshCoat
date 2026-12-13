@@ -59,8 +59,12 @@ One visit, with a laptop that has `adb` (Android platform-tools).
    `adb install freshcoat-<build>.apk`
 5. **Make it Device Owner:**
    `adb shell dpm set-device-owner com.tomsawyerlabs.freshcoat/.kiosk.KioskAdminReceiver`
-6. **Sign in:** open FreshCoat, enter the HA URL, then the tablet's HA
-   username and password. It locks down as soon as the config loads.
+6. **Sign in:** open FreshCoat. The URL starts as
+   `http://homeassistant.local:8123`; to start it at your own address,
+   open it with
+   `adb shell am start -n com.tomsawyerlabs.freshcoat/.MainActivity --es ha_url https://<your-ha>`.
+   Then the tablet's HA username and password. It locks down as soon as the
+   config loads.
 7. **Developer options off** again (Settings → System → Developer options →
    off). The undo of step 1.
 
