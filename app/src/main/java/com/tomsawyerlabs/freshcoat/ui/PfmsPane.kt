@@ -4,7 +4,9 @@ import android.annotation.SuppressLint
 import android.net.http.SslError
 import android.util.Log
 import android.view.View
+import android.webkit.ConsoleMessage
 import android.webkit.SslErrorHandler
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -163,6 +165,7 @@ private fun PfmsPage(state: PfmsState, index: Int, visible: Boolean) {
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 webViewClient = PfmsClient(state, index)
+                webChromeClient = PfmsConsole
                 state.views[index] = this
                 loadUrl(state.pfms.urlOf(state.pfms.pages[index]))
             }
@@ -209,6 +212,11 @@ private class PfmsClient(private val state: PfmsState, private val index: Int) :
         state.errors[index] = "Certificate problem (SSL error ${error.primaryError}) at ${error.url}"
     }
 
+    override fun onPageFinished(view: WebView, url: String) {
+        // What the page laid itself out in, for when a page shows blank.
+        view.evaluateJavascript(VIEWPORT_PROBE) { Log.i(TAG, "loaded $url: $it") }
+    }
+
     override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
         state.canGoBack[index] = view.canGoBack()
     }
@@ -219,5 +227,24 @@ private class PfmsClient(private val state: PfmsState, private val index: Int) :
         return true
     }
 }
+
+/** The pages' console, in logcat under [TAG]. */
+private object PfmsConsole : WebChromeClient() {
+    override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+        val text = "console ${message.messageLevel()}: ${message.message()} (${message.sourceId()}:${message.lineNumber()})"
+        when (message.messageLevel()) {
+            ConsoleMessage.MessageLevel.ERROR -> Log.e(TAG, text)
+            ConsoleMessage.MessageLevel.WARNING -> Log.w(TAG, text)
+            else -> Log.i(TAG, text)
+        }
+        return true
+    }
+}
+
+private const val VIEWPORT_PROBE =
+    "(() => { const d = document.createElement('div'); d.style.height = '100dvh'; document.body.appendChild(d); " +
+        "const dvh = d.getBoundingClientRect().height; d.remove(); " +
+        "const root = document.getElementById('root'); " +
+        "return 'viewport ' + innerWidth + 'x' + innerHeight + ', 100dvh ' + dvh + ', #root ' + (root ? root.getBoundingClientRect().height + ' tall, ' + root.innerText.length + ' chars' : 'missing'); })()"
 
 private const val TAG = "FreshCoat/pFMS"
