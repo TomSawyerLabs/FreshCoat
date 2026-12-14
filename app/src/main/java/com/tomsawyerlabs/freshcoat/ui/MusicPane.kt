@@ -75,7 +75,15 @@ fun musicPlaying(state: EntityState?): Boolean = state?.state == "playing"
  * narrow column the buttons go under the title.
  */
 @Composable
-fun NowPlaying(config: MusicConfig, state: EntityState, ha: HomeAssistant, http: OkHttpClient, modifier: Modifier = Modifier) {
+fun NowPlaying(
+    config: MusicConfig,
+    state: EntityState,
+    ha: HomeAssistant,
+    http: OkHttpClient,
+    modifier: Modifier = Modifier,
+    /** Opens the station picker; null for no button. */
+    onStations: (() -> Unit)? = null,
+) {
     fun attr(name: String) = state.attributes[name]?.jsonPrimitive?.contentOrNull
     val art by rememberRemoteImage(http, attr("entity_picture")?.let { resolve(ha.baseUrl, it) }, maxPx = 256)
     val playing = musicPlaying(state)
@@ -98,6 +106,7 @@ fun NowPlaying(config: MusicConfig, state: EntityState, ha: HomeAssistant, http:
                 MediaButton(Glyph.Previous, "Previous track") { call("media_previous_track") }
                 MediaButton(if (playing) Glyph.Pause else Glyph.Play, if (playing) "Pause" else "Play", big = true) { call("media_play_pause") }
                 MediaButton(Glyph.Next, "Next track") { call("media_next_track") }
+                onStations?.let { StationsButton(it) }
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

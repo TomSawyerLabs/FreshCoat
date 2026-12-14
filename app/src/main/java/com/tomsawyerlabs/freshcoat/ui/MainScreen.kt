@@ -101,11 +101,11 @@ fun MainScreen(
     }
     // While music plays, its lyrics take the calendar's place, as on the old dashboard.
     val playingWithLyrics = music?.lyricsPath != null && musicPlaying(musicState)
+    val stations = music?.let { rememberMusicStations(it, ha) }
+    val controls = musicControls(music, musicState, ha, http, stations)
     val agenda: @Composable (Modifier) -> Unit = { m ->
         Column(m, verticalArrangement = Arrangement.spacedBy(gap)) {
-            if (music != null && musicState != null && musicActive(musicState)) {
-                NowPlaying(music, musicState, ha, http, Modifier.fillMaxWidth())
-            }
+            controls?.invoke(Modifier.fillMaxWidth())
             if (music != null && playingWithLyrics) {
                 LyricsPane(music, ha, http, Modifier.weight(1f).fillMaxWidth())
             } else {
@@ -115,7 +115,8 @@ fun MainScreen(
     }
     val hasMiddle = config.weather != null || config.calendar != null || music != null
 
-    BoxWithConstraints(modifier.fillMaxSize().padding(gap)) {
+    Box(modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(gap)) {
         if (maxWidth > maxHeight) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -144,6 +145,11 @@ fun MainScreen(
             }
         }
     }
+    // Over the whole screen.
+    if (music != null && stations != null) {
+        StationPicker(music, stations, http, lastTouch, config.idleReturnSeconds * 1000L)
+    }
+    }
 }
 
 /**
@@ -168,6 +174,8 @@ private fun WarehouseScreen(
     val music = config.music
     val musicState = music?.let { states[it.player] }
     val playingWithLyrics = music?.lyricsPath != null && musicPlaying(musicState)
+    val stations = music?.let { rememberMusicStations(it, ha) }
+    val controls = musicControls(music, musicState, ha, http, stations)
     val mapView: @Composable (Modifier) -> Unit = { m ->
         WarehouseMap(
             map,
@@ -191,9 +199,7 @@ private fun WarehouseScreen(
     val media: @Composable (Modifier) -> Unit = { m ->
         Column(m, verticalArrangement = Arrangement.spacedBy(gap)) {
             if (config.cameras.isNotEmpty()) CameraPane(config.cameras, 4f / 3f, Modifier.fillMaxWidth())
-            if (music != null && musicState != null && musicActive(musicState)) {
-                NowPlaying(music, musicState, ha, http, Modifier.fillMaxWidth())
-            }
+            controls?.invoke(Modifier.fillMaxWidth())
             if (music != null && playingWithLyrics) {
                 LyricsPane(music, ha, http, Modifier.weight(1f).fillMaxWidth())
             } else {
@@ -201,7 +207,8 @@ private fun WarehouseScreen(
             }
         }
     }
-    BoxWithConstraints(modifier.fillMaxSize().padding(gap)) {
+    Box(modifier.fillMaxSize()) {
+    BoxWithConstraints(Modifier.fillMaxSize().padding(gap)) {
         // The map's shape at its configured turn, padding included.
         val geo = WarehouseGeometry(map, map.rotation)
         val aspect = (geo.viewWidth / geo.viewHeight).toFloat()
@@ -233,6 +240,11 @@ private fun WarehouseScreen(
                 media(Modifier.fillMaxWidth().height(h * 0.6f))
             }
         }
+    }
+    // Over the whole screen.
+    if (music != null && stations != null) {
+        StationPicker(music, stations, http, lastTouch, config.idleReturnSeconds * 1000L)
+    }
     }
 }
 

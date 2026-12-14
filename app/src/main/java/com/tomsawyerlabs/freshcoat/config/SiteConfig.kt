@@ -111,6 +111,12 @@ data class SiteConfig(
             requireEntityId("music.player", it.player)
             require(it.player.startsWith("media_player.")) { "music.player must be a media_player.* entity" }
             it.lyricsPath?.let { p -> require(p.startsWith("/")) { "music.lyrics_path must start with /" } }
+            it.presets.forEachIndexed { i, p ->
+                require(p.number >= 1) { "music.presets[$i].number must be 1 or more" }
+                require(p.name.isNotBlank()) { "music.presets[$i].name must not be empty" }
+                p.image?.let { url -> require(url.startsWith("https://")) { "music.presets[$i].image must be an https:// URL" } }
+            }
+            require(it.presets.map { p -> p.number }.toSet().size == it.presets.size) { "music.presets: each number only once" }
         }
         return this
     }
@@ -322,6 +328,21 @@ data class MusicConfig(
      * `/local/lyrics_data.json`), or absent for no lyrics.
      */
     @SerialName("lyrics_path") val lyricsPath: String? = null,
+    /**
+     * The player's presets, offered in a picker and played with
+     * `linkplay.play_preset` (WiiM and other LinkPlay players). HA doesn't
+     * list them, so they're named here, as in the WiiM app.
+     */
+    val presets: List<MusicPreset> = emptyList(),
+)
+
+@Serializable
+data class MusicPreset(
+    /** The preset's number on the player, from 1. */
+    val number: Int,
+    val name: String,
+    /** Cover art, https. */
+    val image: String? = null,
 )
 
 internal fun requireEntityId(field: String, value: String) {

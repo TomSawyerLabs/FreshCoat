@@ -152,6 +152,22 @@ class SiteConfigTest {
     }
 
     @Test
+    fun `music presets`() {
+        val all = good.replace("\"idle_return_seconds\": 30,", panels)
+        val presets = "\"lyrics_path\": \"/local/lyrics.json\", \"presets\": [" +
+            "{\"number\": 1, \"name\": \"Radio\", \"image\": \"https://img.example/1.jpg\"}, {\"number\": 3, \"name\": \"Album\"}]"
+        val withPresets = all.replace("\"lyrics_path\": \"/local/lyrics.json\"", presets)
+        val p = parse(withPresets).music!!.presets
+        assertEquals(listOf(1, 3), p.map { it.number })
+        assertEquals(null, p[1].image)
+        assertEquals(emptyList<MusicPreset>(), parse(all).music!!.presets)
+        assertThrows(ConfigException::class.java) { parse(withPresets.replace("https://img.example", "http://img.example")) }
+        assertThrows(ConfigException::class.java) { parse(withPresets.replace("\"number\": 3", "\"number\": 1")) }
+        assertThrows(ConfigException::class.java) { parse(withPresets.replace("\"number\": 3", "\"number\": 0")) }
+        assertThrows(ConfigException::class.java) { parse(withPresets.replace("\"Album\"", "\" \"")) }
+    }
+
+    @Test
     fun `no freshcoat key`() {
         assertThrows(ConfigException::class.java) { parse("""{"views": []}""") }
     }
