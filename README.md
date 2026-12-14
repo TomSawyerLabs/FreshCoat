@@ -12,6 +12,9 @@ locks the tablet down as a kiosk.
   doors, printers and fans drawn and controlled where they are.
 - **Shop map:** a to-scale map of the shop's light Ts, every channel drawn
   live, with a toggle on each T's bar and Off / Half / On along each stem.
+- **pFMS pages:** when enabled for a tablet, a navigation rail on the right
+  switches between the main screen and practice field management system
+  pages. The pages open inside the app and can't leave that origin.
 - **Kiosk:** as Device Owner it's the home screen, starts on boot, pins
   itself, hides the status bar, keeps the screen on, and updates itself.
 - **Admin escape hatch:** hold the top-left corner for 5 s, enter the PIN.
@@ -48,6 +51,8 @@ The optional panels (leave a key out and that panel isn't shown):
 
 - `cameras` play RTSP (over TCP) straight from the stream server, so it has
   to be reachable from the tablet. One shows at a time; tap for the next.
+  Video only (no audio). Playback speeds up slightly when it falls behind,
+  so it stays near live over long runs.
   An optional `"crop": {"aspect": "16:9", "focus_y": 0.55}` fills a pane of
   that shape with the picture instead of showing all of it with bars;
   `focus_y` is the point down the picture (0 top, 1 bottom) to keep centred.
@@ -68,6 +73,24 @@ pump's ± to change its setpoint (taps collect into one call), or the chip
 for its full controls. A unit that is off refuses ± and fan changes, since
 an LG unit given either turns itself on.
 
+`pfms` (optional) configures a practice field management system and the
+pages a tablet can switch to:
+
+```json
+"pfms": {"url": "https://pfms.example.com", "pages": [
+  {"name": "Match", "path": "/match", "icon": "flag-checkered"},
+  {"name": "CSA", "path": "/csa", "icon": "lan-check"},
+  {"name": "Status", "path": "/overview", "icon": "view-dashboard"}
+]}
+```
+
+`url` must be an HTTPS origin with no path. Define up to four `pages`, each
+with a `path` starting with `/` and an `icon` of `flag-checkered`,
+`lan-check`, or `view-dashboard`. Links to other origins don't open. Tapping
+the active page returns to its `path`; the tablet's Back button navigates
+within the page. A tablet with `pfms` set and no `pfms` block here is a
+config error.
+
 A build rejects a config key it doesn't know, so add a new key to the config
 only after every tablet has updated to a build that reads it.
 
@@ -79,9 +102,13 @@ admin panel.
 
 `devices` is keyed by the name of the HA user each tablet signs in as, so
 give each tablet its own non-admin HA user. Each sets `kiosk`,
-`keep_screen_on` and `show_marker`, and optionally `turn_map` (default
-`true`): `false` hides the warehouse map's turn button on a tablet fixed to
-a wall.
+`keep_screen_on`, and `show_marker`, and optionally:
+
+- `turn_map` (default `true`): `false` hides the warehouse map's turn
+  button (for wall-mounted tablets).
+- `show_printers` (default `true`): `false` hides the 3D printers on the
+  warehouse map.
+- `pfms` (default `false`): `true` adds navigation to the `pfms` pages.
 
 The admin PIN's hash: `bun scripts/pin-hash.ts`, type the PIN, paste the
 output into `admin.pin_hash`.

@@ -37,7 +37,13 @@ data class SiteConfig(
     val music: MusicConfig? = null,
     /** When set, the main screen is built around this map instead of the tiles and thermostats. */
     @SerialName("warehouse_map") val warehouseMap: WarehouseMapConfig? = null,
+    /** pFMS pages a tablet can switch to beside the HA screen; see [DeviceProfile.pfms]. */
+    val pfms: PfmsConfig? = null,
 ) {
+    /** This config as [profile]'s tablet shows it. */
+    fun forDevice(profile: DeviceProfile): SiteConfig =
+        if (profile.showPrinters) this else copy(warehouseMap = warehouseMap?.copy(printers = null))
+
     /** Every entity the screens read, for the state subscription. */
     fun entityIds(): Set<String> = buildSet {
         add(gate.state)
@@ -56,6 +62,10 @@ data class SiteConfig(
 
     fun validate(): SiteConfig {
         require(devices.isNotEmpty()) { "devices: at least one tablet is required" }
+        devices.forEach { (user, d) ->
+            require(!d.pfms || pfms != null) { "devices.$user.pfms needs the site's pfms block" }
+        }
+        pfms?.validate()
         require(idleReturnSeconds > 0) { "idle_return_seconds must be > 0" }
         admin.validate()
         update.validate()
@@ -144,7 +154,70 @@ data class DeviceProfile(
     @SerialName("show_marker") val showMarker: Boolean,
     /** Show the warehouse map's turn button; leave it off on a tablet fixed to a wall. */
     @SerialName("turn_map") val turnMap: Boolean = true,
+    /** Show the warehouse map's 3D printers block. */
+    @SerialName("show_printers") val showPrinters: Boolean = true,
+    /** Offer the site's [SiteConfig.pfms] pages beside the HA screen. */
+    val pfms: Boolean = false,
 )
+
+/**
+ * A practice field management system (pFMS) whose pages a tablet can show.
+ * The pages open in the app, and nothing outside [url]'s origin does.
+ */
+@Serializable
+data class PfmsConfig(
+    /** The origin, e.g. `https://pfms.example.com`, with no path. */
+    val url: String,
+    val pages: List<PfmsPage>,
+) {
+    fun validate() {
+        require(url.startsWith("https://")) { "pfms.url must be an https:// URL" }
+        val uri = runCatching { java.net.URI(url) }.getOrNull()
+        require(uri?.host != null && uri.rawPath.orEmpty().trimEnd('/').isEmpty() && uri.rawQuery == null && uri.rawFragment == null) {
+            "pfms.url must be just an origin, like https://pfms.example.com"
+        }
+        require(pages.size in 1..MAX_PAGES) { "pfms.pages must list 1–$MAX_PAGES pages" }
+        pages.forEachIndexed { i, p ->
+            require(p.name.isNotBlank()) { "pfms.pages[$i].name must not be empty" }
+            require(p.path.startsWith("/")) { "pfms.pages[$i].path must start with /" }
+            require(p.icon in PfmsPage.ICONS) { "pfms.pages[$i].icon must be one of ${PfmsPage.ICONS.joinToString()}" }
+        }
+    }
+
+    /** The page's full URL. */
+    fun urlOf(page: PfmsPage): String = url.trimEnd('/') + page.path
+
+    /** Whether [target] may open in the app: only pages on the pFMS's own origin. */
+    fun allows(target: String): Boolean {
+        val t = runCatching { java.net.URI(target) }.getOrNull() ?: return false
+        val o = java.net.URI(url)
+        return t.scheme.equals(o.scheme, ignoreCase = true) &&
+            t.host.equals(o.host, ignoreCase = true) &&
+            effectivePort(t) == effectivePort(o)
+    }
+
+    private fun effectivePort(u: java.net.URI): Int =
+        if (u.port != -1) u.port else if (u.scheme.equals("https", ignoreCase = true)) 443 else 80
+
+    companion object {
+        /** With the HA screen, five destinations: as many as a navigation bar holds. */
+        const val MAX_PAGES = 4
+    }
+}
+
+@Serializable
+data class PfmsPage(
+    /** The tab's label, e.g. "Match". */
+    val name: String,
+    /** Path on the pFMS, e.g. `/match`. */
+    val path: String,
+    /** A Material Design Icons name from [ICONS]. */
+    val icon: String,
+) {
+    companion object {
+        val ICONS = setOf("flag-checkered", "lan-check", "view-dashboard")
+    }
+}
 
 @Serializable
 data class AdminConfig(

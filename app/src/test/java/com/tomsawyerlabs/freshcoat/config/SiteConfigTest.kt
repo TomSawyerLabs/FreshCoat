@@ -89,6 +89,68 @@ class SiteConfigTest {
         assertThrows(ConfigException::class.java) { parse(cropped.replace("0.6", "1.5")) }
     }
 
+    private val pfms = """
+        "pfms": {"url": "https://pfms.example.com", "pages": [
+          {"name": "Match", "path": "/match", "icon": "flag-checkered"},
+          {"name": "CSA", "path": "/csa", "icon": "lan-check"}
+        ]},
+        "idle_return_seconds": 30,
+    """.trimIndent()
+
+    private val pfmsTablet = "\"show_marker\": true, \"pfms\": true}"
+
+    @Test
+    fun `pfms pages`() {
+        val withPfms = good.replace("\"idle_return_seconds\": 30,", pfms).replace("\"show_marker\": true}", pfmsTablet)
+        val config = parse(withPfms)
+        val p = config.pfms!!
+        assertTrue(config.devices.getValue("Wall Tablet").pfms)
+        assertEquals(listOf("/match", "/csa"), p.pages.map { it.path })
+        assertEquals("https://pfms.example.com/csa", p.urlOf(p.pages[1]))
+        // Off unless the tablet asks for it.
+        assertEquals(false, parse(good.replace("\"idle_return_seconds\": 30,", pfms)).devices.getValue("Wall Tablet").pfms)
+        // A tablet asking for pFMS on a site without it.
+        val orphan = assertThrows(ConfigException::class.java) { parse(good.replace("\"show_marker\": true}", pfmsTablet)) }
+        assertTrue(orphan.message!!, orphan.message!!.contains("devices.Wall Tablet.pfms"))
+        assertThrows(ConfigException::class.java) { parse(withPfms.replace("https://pfms.example.com", "http://pfms.example.com")) }
+        assertThrows(ConfigException::class.java) { parse(withPfms.replace("https://pfms.example.com", "https://pfms.example.com/match")) }
+        assertThrows(ConfigException::class.java) { parse(withPfms.replace("\"/csa\"", "\"csa\"")) }
+        assertThrows(ConfigException::class.java) { parse(withPfms.replace("lan-check", "lan")) }
+        assertThrows(ConfigException::class.java) { parse(withPfms.replace("\"pages\": [", "\"pages\": [], \"x\": [")) }
+    }
+
+    @Test
+    fun `only the pfms origin opens`() {
+        val p = PfmsConfig("https://pfms.example.com", listOf(PfmsPage("Match", "/match", "flag-checkered")))
+        assertTrue(p.allows("https://pfms.example.com/csa"))
+        assertTrue(p.allows("https://PFMS.example.com:443/1234?x=1#radio"))
+        assertEquals(false, p.allows("http://pfms.example.com/csa"))
+        assertEquals(false, p.allows("https://pfms.example.com:8443/"))
+        assertEquals(false, p.allows("https://api.slack.com/apps"))
+        assertEquals(false, p.allows("https://pfms.example.com.evil.test/"))
+        assertEquals(false, p.allows("intent://scan/#Intent;scheme=zxing;end"))
+        assertEquals(false, p.allows("not a url"))
+    }
+
+    @Test
+    fun `show_printers hides the printers for that tablet only`() {
+        val map = """
+            {"width_ft": 100, "depth_ft": 40, "rotation": 0,
+             "margin_ft": {"north": 14, "south": 14, "east": 2, "west": 2},
+             "bar_inset_ft": 5, "bar_half_ft": 8, "half_off_channel": 2,
+             "set_lights_script": "script.set_lights",
+             "bays": [{"label": "1", "x_ft": 0, "width_ft": 100}],
+             "columns": [],
+             "printers": {"x_ft": 10, "y_ft": 10, "width_ft": 5, "height_ft": 5, "status_entities": ["sensor.p"]}}
+        """.trimIndent()
+        val site = parse(good).copy(warehouseMap = Json.decodeFromString(WarehouseMapConfig.serializer(), map))
+        val profile = site.devices.getValue("Wall Tablet")
+        assertTrue(profile.showPrinters)
+        assertTrue(site.forDevice(profile) === site)
+        assertEquals(null, site.forDevice(profile.copy(showPrinters = false)).warehouseMap!!.printers)
+        assertTrue(site.warehouseMap!!.printers != null)
+    }
+
     @Test
     fun `no freshcoat key`() {
         assertThrows(ConfigException::class.java) { parse("""{"views": []}""") }

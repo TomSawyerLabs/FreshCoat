@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -57,9 +58,9 @@ import kotlinx.coroutines.delay
 
 /**
  * The live cameras, one at a time: tap to show the next. Plays RTSP straight
- * from the stream server with the hardware decoder, muted, with a small
- * buffer so it stays close to live. It stops while the app isn't showing and
- * reconnects by itself after an error.
+ * from the stream server with the hardware decoder, video only, with a small
+ * buffer and a catch-up ([catchUpSpeed]) so it stays close to live. It stops
+ * while the app isn't showing and reconnects by itself after an error.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -83,7 +84,8 @@ fun CameraPane(cameras: List<CameraConfig>, aspect: Float, modifier: Modifier = 
             )
             .build()
             .apply {
-                volume = 0f
+                // Video only: no audio to decode, so the system clock paces playback.
+                trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true).build()
                 playWhenReady = true
             }
     }
@@ -114,6 +116,27 @@ fun CameraPane(cameras: List<CameraConfig>, aspect: Float, modifier: Modifier = 
             RtspMediaSource.Factory().setForceUseRtpTcp(true).createMediaSource(MediaItem.fromUri(camera.rtspUrl)),
         )
         player.prepare()
+    }
+    // Every network stall pauses playback while the camera keeps sending, so
+    // without this the picture falls further behind live with each one. Play a
+    // little fast whenever more than a moment of video is waiting.
+    LaunchedEffect(player) {
+        var lastLog = 0L
+        while (true) {
+            delay(CATCH_UP_CHECK_MS)
+            if (!player.isPlaying) continue
+            val ahead = player.bufferedPosition - player.currentPosition
+            val speed = catchUpSpeed(ahead, player.playbackParameters.speed)
+            if (speed != player.playbackParameters.speed) {
+                Log.i(TAG, "camera ${ahead} ms behind the newest video: playing at ${speed}x")
+                player.setPlaybackSpeed(speed)
+            }
+            val now = System.currentTimeMillis()
+            if (now - lastLog >= 60_000) {
+                lastLog = now
+                Log.i(TAG, "camera ${ahead} ms behind the newest video at ${player.playbackParameters.speed}x")
+            }
+        }
     }
     LaunchedEffect(error) {
         if (error == null) return@LaunchedEffect
@@ -221,6 +244,22 @@ internal fun cropBand(videoW: Float, videoH: Float, paneW: Float, paneH: Float, 
     val top = (focusY.toFloat() * h - paneH / 2).coerceIn(0f, h - paneH)
     return CropBand(left = (w - paneW) / 2, top = top, width = w, height = h)
 }
+
+/**
+ * Playback speed for a live stream with [aheadMs] of video waiting: fast while
+ * more than [CATCH_UP_ABOVE_MS] is, back to normal under [CATCH_UP_BELOW_MS]
+ * (and in between, whatever it was, so it doesn't flap).
+ */
+internal fun catchUpSpeed(aheadMs: Long, current: Float): Float = when {
+    aheadMs > CATCH_UP_ABOVE_MS -> CATCH_UP_SPEED
+    aheadMs < CATCH_UP_BELOW_MS -> 1f
+    else -> current
+}
+
+internal const val CATCH_UP_ABOVE_MS = 600L
+internal const val CATCH_UP_BELOW_MS = 300L
+internal const val CATCH_UP_SPEED = 1.15f
+private const val CATCH_UP_CHECK_MS = 500L
 
 internal data class CropBand(val left: Float, val top: Float, val width: Float, val height: Float)
 

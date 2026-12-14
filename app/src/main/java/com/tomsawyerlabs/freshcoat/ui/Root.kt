@@ -93,6 +93,8 @@ private fun Ready(controller: AppController, ready: AppState.Ready, host: Host) 
     val adminUntil by controller.adminUntil.collectAsState()
     var screen by remember { mutableStateOf(Screen.Main) }
     var askingPin by remember { mutableStateOf(false) }
+    val config = remember(ready.config, ready.profile) { ready.config.forDevice(ready.profile) }
+    val pfms = config.pfms?.takeIf { ready.profile.pfms }?.let { remember(it) { PfmsState(it) } }
 
     // Back to the main screen after idle_return_seconds untouched.
     LaunchedEffect(screen, lastTouch) {
@@ -102,6 +104,18 @@ private fun Ready(controller: AppController, ready: AppState.Ready, host: Host) 
         screen = Screen.Main
     }
 
+    val home: @Composable () -> Unit = {
+        when (screen) {
+            Screen.Main -> MainScreen(config, states, ready.ha, controller.http, onOpenLights = { screen = Screen.Lights }, showMarker = ready.profile.showMarker, turnMap = ready.profile.turnMap, lastTouch = lastTouch)
+            Screen.Lights -> Column(Modifier.fillMaxSize()) {
+                Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp)) {
+                    OutlinedButton(onClick = { screen = Screen.Main }) { Text("‹ Back") }
+                }
+                ShopMap(config.shopMap, states, ready.ha, ready.profile.showMarker, Modifier.weight(1f).fillMaxWidth().padding(8.dp))
+            }
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
         ConnectionBanner(ready.ha)
@@ -109,15 +123,7 @@ private fun Ready(controller: AppController, ready: AppState.Ready, host: Host) 
             Banner("Not Device Owner, so this tablet isn't locked down. See the setup steps in the FreshCoat README.")
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (screen) {
-                Screen.Main -> MainScreen(ready.config, states, ready.ha, controller.http, onOpenLights = { screen = Screen.Lights }, showMarker = ready.profile.showMarker, turnMap = ready.profile.turnMap, lastTouch = lastTouch)
-                Screen.Lights -> Column(Modifier.fillMaxSize()) {
-                    Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp)) {
-                        OutlinedButton(onClick = { screen = Screen.Main }) { Text("‹ Back") }
-                    }
-                    ShopMap(ready.config.shopMap, states, ready.ha, ready.profile.showMarker, Modifier.weight(1f).fillMaxWidth().padding(8.dp))
-                }
-            }
+            if (pfms == null) home() else PfmsNavigation(pfms, home)
         }
     }
 
@@ -147,7 +153,10 @@ private fun Ready(controller: AppController, ready: AppState.Ready, host: Host) 
     }
 }
 
-/** Hold the top-left corner for [HATCH_HOLD_MS] to get the PIN pad. */
+/**
+ * Hold the top-left corner for [HATCH_HOLD_MS] to get the PIN pad. The corner
+ * takes its touches, so holding it doesn't also long-press what's under it.
+ */
 @Composable
 private fun EscapeHatch(modifier: Modifier, onTrigger: () -> Unit) {
     Box(
@@ -157,8 +166,12 @@ private fun EscapeHatch(modifier: Modifier, onTrigger: () -> Unit) {
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
-                    val up = withTimeoutOrNull(HATCH_HOLD_MS) { waitForUpOrCancellation() }
-                    if (up == null) onTrigger()
+                    var ended = false
+                    withTimeoutOrNull(HATCH_HOLD_MS) {
+                        waitForUpOrCancellation()
+                        ended = true
+                    }
+                    if (!ended) onTrigger()
                 }
             },
     )
