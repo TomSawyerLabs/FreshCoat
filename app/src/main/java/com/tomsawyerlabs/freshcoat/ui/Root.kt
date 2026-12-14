@@ -110,7 +110,7 @@ private fun Ready(controller: AppController, ready: AppState.Ready, host: Host) 
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (screen) {
-                Screen.Main -> MainScreen(ready.config, states, ready.ha, controller.http, onOpenLights = { screen = Screen.Lights }, showMarker = ready.profile.showMarker, lastTouch = lastTouch)
+                Screen.Main -> MainScreen(ready.config, states, ready.ha, controller.http, onOpenLights = { screen = Screen.Lights }, showMarker = ready.profile.showMarker, turnMap = ready.profile.turnMap, lastTouch = lastTouch)
                 Screen.Lights -> Column(Modifier.fillMaxSize()) {
                     Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp)) {
                         OutlinedButton(onClick = { screen = Screen.Main }) { Text("‹ Back") }

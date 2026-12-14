@@ -68,9 +68,8 @@ pump's ± to change its setpoint (taps collect into one call), or the chip
 for its full controls. A unit that is off refuses ± and fan changes, since
 an LG unit given either turns itself on.
 
-A tablet only ignores a key it doesn't know if it's an older build, so add a
-new key to the config after the tablets have updated to a build that reads
-it.
+A build rejects a config key it doesn't know, so add a new key to the config
+only after every tablet has updated to a build that reads it.
 
 To make it in HA: Settings → Dashboards → Add dashboard (URL `freshcoat-config`,
 not in the sidebar, not admin-only, since the tablets' users aren't admins),
@@ -79,7 +78,10 @@ tablets reload it as soon as it's saved, on every reconnect, and from the
 admin panel.
 
 `devices` is keyed by the name of the HA user each tablet signs in as, so
-give each tablet its own non-admin HA user.
+give each tablet its own non-admin HA user. Each sets `kiosk`,
+`keep_screen_on` and `show_marker`, and optionally `turn_map` (default
+`true`): `false` hides the warehouse map's turn button on a tablet fixed to
+a wall.
 
 The admin PIN's hash: `bun scripts/pin-hash.ts`, type the PIN, paste the
 output into `admin.pin_hash`.

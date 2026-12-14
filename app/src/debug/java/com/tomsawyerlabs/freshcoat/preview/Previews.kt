@@ -205,7 +205,7 @@ private val warehouseHa = FakeHomeAssistant(warehouseStates)
 
 @Composable
 private fun Main(site: SiteConfig, states: Map<String, EntityState>, ha: HomeAssistant) =
-    MainScreen(site, states, ha, OkHttpClient(), onOpenLights = {}, showMarker = true, lastTouch = 0L)
+    MainScreen(site, states, ha, OkHttpClient(), onOpenLights = {}, showMarker = true, turnMap = true, lastTouch = 0L)
 
 @Preview(name = "Main, landscape", widthDp = 1280, heightDp = 800)
 @Composable

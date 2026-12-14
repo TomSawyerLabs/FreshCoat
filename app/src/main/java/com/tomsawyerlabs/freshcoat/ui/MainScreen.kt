@@ -58,11 +58,12 @@ fun MainScreen(
     http: OkHttpClient,
     onOpenLights: () -> Unit,
     showMarker: Boolean,
+    turnMap: Boolean,
     lastTouch: Long,
     modifier: Modifier = Modifier,
 ) {
     config.warehouseMap?.let {
-        WarehouseScreen(config, it, states, ha, http, showMarker, lastTouch, modifier)
+        WarehouseScreen(config, it, states, ha, http, showMarker, turnMap, lastTouch, modifier)
         return
     }
     val gap = 12.dp
@@ -159,6 +160,7 @@ private fun WarehouseScreen(
     ha: HomeAssistant,
     http: OkHttpClient,
     showMarker: Boolean,
+    turnMap: Boolean,
     lastTouch: Long,
     modifier: Modifier,
 ) {
@@ -172,6 +174,7 @@ private fun WarehouseScreen(
             states,
             ha,
             showMarker,
+            turnMap,
             config.hvacModes,
             lastTouch,
             config.idleReturnSeconds * 1000L,

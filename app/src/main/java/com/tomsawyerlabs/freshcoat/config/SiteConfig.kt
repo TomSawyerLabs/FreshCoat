@@ -142,6 +142,8 @@ data class DeviceProfile(
     @SerialName("keep_screen_on") val keepScreenOn: Boolean,
     /** Draw the shop map's "You are here" marker. */
     @SerialName("show_marker") val showMarker: Boolean,
+    /** Show the warehouse map's turn button; leave it off on a tablet fixed to a wall. */
+    @SerialName("turn_map") val turnMap: Boolean = true,
 )
 
 @Serializable

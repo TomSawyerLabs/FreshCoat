@@ -93,6 +93,8 @@ fun WarehouseMap(
     states: Map<String, EntityState>,
     ha: HomeAssistant,
     showMarker: Boolean,
+    /** Offer the turn button (not on a tablet fixed to a wall). */
+    turnable: Boolean,
     /** The HVAC modes the heat-pump panels offer. */
     hvacModes: List<String>,
     lastTouch: Long,
@@ -159,7 +161,7 @@ fun WarehouseMap(
                 )
             }
         }
-        RoundIcon("⟲", "Turn the map", Modifier.align(Alignment.TopEnd)) { rotation = (rotation + 90) % 360 }
+        if (turnable) RoundIcon("⟲", "Turn the map", Modifier.align(Alignment.TopEnd)) { rotation = (rotation + 90) % 360 }
         if (rotation != config.rotation) {
             RoundIcon("↺", "Turn the map back", Modifier.align(Alignment.BottomStart)) { rotation = config.rotation }
         }
