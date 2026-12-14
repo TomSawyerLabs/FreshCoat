@@ -14,6 +14,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,10 +26,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -36,10 +38,16 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -89,34 +97,80 @@ class PfmsState(val pfms: PfmsConfig) {
 }
 
 /**
- * The HA screen ([home]) and the pFMS pages, with a navigation rail down the
- * right edge to switch between them (clear of the admin corner, top left).
+ * pFMS mode: [home] or one pFMS page fills the screen. One button at the
+ * bottom middle opens a chooser of Home and the pages, so switching takes two
+ * deliberate taps and a stray touch can't change the screen.
  */
 @Composable
 fun PfmsNavigation(state: PfmsState, home: @Composable () -> Unit) {
-    Row(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxHeight()) {
-            if (state.showing == null) home()
-            PfmsPages(state, Modifier.fillMaxSize())
+    var choosing by remember { mutableStateOf(false) }
+    val choose = { page: Int? ->
+        state.show(page)
+        choosing = false
+    }
+    Box(Modifier.fillMaxSize()) {
+        if (state.showing == null) home()
+        PfmsPages(state, Modifier.fillMaxSize())
+        if (choosing) {
+            BackHandler { choosing = false }
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).pointerInput(Unit) { detectTapGestures { choosing = false } })
         }
-        NavigationRail(containerColor = Palette.surface) {
-            Spacer(Modifier.weight(1f))
-            NavigationRailItem(
-                selected = state.showing == null,
-                onClick = { state.show(null) },
-                icon = { Icon(Mdi.homeAssistant, contentDescription = null) },
-                label = { Text("Home") },
-            )
-            state.pfms.pages.forEachIndexed { i, page ->
-                NavigationRailItem(
-                    selected = state.showing == i,
-                    onClick = { state.show(i) },
-                    icon = { Icon(Mdi.named(page.icon), contentDescription = null) },
-                    label = { Text(page.name) },
-                )
+        Column(
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (choosing) {
+                val shape = RoundedCornerShape(20.dp)
+                Row(
+                    Modifier.clip(shape).background(Palette.surface).border(1.dp, Palette.divider, shape).padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    PfmsChoice(Mdi.homeAssistant, "Home", selected = state.showing == null) { choose(null) }
+                    state.pfms.pages.forEachIndexed { i, page ->
+                        PfmsChoice(Mdi.named(page.icon), page.name, selected = state.showing == i) { choose(i) }
+                    }
+                }
             }
-            Spacer(Modifier.weight(1f))
+            val here = state.showing?.let { state.pfms.pages[it] }
+            PfmsButton(
+                icon = here?.let { Mdi.named(it.icon) } ?: Mdi.flagCheckered,
+                label = here?.name ?: "pFMS",
+                open = choosing,
+            ) { choosing = !choosing }
         }
+    }
+}
+
+@Composable
+private fun PfmsButton(icon: ImageVector, label: String, open: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        Modifier.clip(shape).background(Palette.surfaceHigh).border(1.dp, Palette.divider, shape)
+            .clickable(onClickLabel = if (open) "Close screen switcher" else "Open screen switcher", onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = Palette.text, modifier = Modifier.size(24.dp))
+        Text(if (open) "Close" else label, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Palette.text)
+        // Decoration only: TalkBack would read the triangle out.
+        Text(if (open) "▾" else "▴", fontSize = 18.sp, color = Palette.textDim, modifier = Modifier.clearAndSetSemantics { })
+    }
+}
+
+@Composable
+private fun PfmsChoice(icon: ImageVector, label: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        Modifier.size(width = 112.dp, height = 96.dp).clip(shape)
+            .background(if (selected) Palette.primary.copy(alpha = 0.25f) else Palette.surfaceHigh)
+            .clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(icon, contentDescription = null, tint = Palette.text, modifier = Modifier.size(32.dp))
+        Text(label, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Palette.text)
     }
 }
 

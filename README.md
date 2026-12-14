@@ -12,9 +12,10 @@ locks the tablet down as a kiosk.
   doors, printers and fans drawn and controlled where they are.
 - **Shop map:** a to-scale map of the shop's light Ts, every channel drawn
   live, with a toggle on each T's bar and Off / Half / On along each stem.
-- **pFMS pages:** when enabled for a tablet, a navigation rail on the right
-  switches between the main screen and practice field management system
-  pages. The pages open inside the app and can't leave that origin.
+- **pFMS pages:** when enabled on a tablet, a bottom-center button opens a
+  switcher for Home and the practice Field Management System pages, so a
+  single stray tap won't switch screens. Pages open inside the app and can't
+  leave the pFMS site.
 - **Kiosk:** as Device Owner it's the home screen, starts on boot, pins
   itself, hides the status bar, keeps the screen on, and updates itself.
 - **Admin escape hatch:** hold the top-left corner for 5 s, enter the PIN.
