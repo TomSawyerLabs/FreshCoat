@@ -9,7 +9,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
@@ -22,6 +25,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -57,6 +61,9 @@ class WebSocketHomeAssistant(
     override val states: StateFlow<Map<String, EntityState>> = _states.asStateFlow()
 
     private val watched = MutableStateFlow<Set<String>>(emptySet())
+
+    private val _dashboardUpdates = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    override val dashboardUpdates: Flow<String> = _dashboardUpdates.asSharedFlow()
 
     // The connection loop and its children run one at a time on this.
     private val confined = Dispatchers.Default.limitedParallelism(1)
@@ -215,6 +222,7 @@ class WebSocketHomeAssistant(
         try {
             // Only touched on [confined], so the subscriber and this loop never race.
             var subscription: Int? = null
+            var lovelaceSubscription: Int? = null
             var lastPong = System.currentTimeMillis()
             while (true) {
                 val message = when (val m = incoming.receive()) {
@@ -236,6 +244,16 @@ class WebSocketHomeAssistant(
                         socket = ws
                         _connection.value = ConnectionState.Connected
                         onAuthenticated()
+                        // Non-admin users may subscribe to this one (it's how the HA frontend reloads dashboards).
+                        lovelaceSubscription = nextId.getAndIncrement().also { id ->
+                            ws.send(
+                                buildJsonObject {
+                                    put("id", JsonPrimitive(id))
+                                    put("type", JsonPrimitive("subscribe_events"))
+                                    put("event_type", JsonPrimitive("lovelace_updated"))
+                                }.toString(),
+                            )
+                        }
                         launch {
                             watched.collect { ids ->
                                 subscription?.let { old ->
@@ -274,6 +292,9 @@ class WebSocketHomeAssistant(
                         val id = message["id"]?.jsonPrimitive?.intOrNull
                         if (id != null && id == subscription) {
                             _states.value = CompressedStates.apply(_states.value, message.getValue("event").jsonObject)
+                        } else if (id != null && id == lovelaceSubscription) {
+                            message.getValue("event").jsonObject["data"]?.jsonObject?.get("url_path")?.jsonPrimitive?.contentOrNull
+                                ?.let { _dashboardUpdates.tryEmit(it) }
                         }
                     }
                     "result" -> {

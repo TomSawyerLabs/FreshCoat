@@ -166,14 +166,17 @@ class AppController(private val context: Context) {
         session = ha
         _state.value = AppState.Loading(ha)
         ha.start()
-        // Every (re)connection fetches the config again, so edits in HA land
-        // without a restart.
+        // Every (re)connection fetches the config again, and so does saving
+        // the config dashboard in HA, so edits land without a restart.
         sessionJobs += scope.launch {
             ha.connection
                 .map { it == ConnectionState.Connected }
                 .distinctUntilChanged()
                 .filter { it }
                 .collect { loadConfig(ha) }
+        }
+        sessionJobs += scope.launch {
+            ha.dashboardUpdates.filter { it == SiteConfig.DASHBOARD }.collect { loadConfig(ha) }
         }
         sessionJobs += scope.launch {
             ha.connection.collect {

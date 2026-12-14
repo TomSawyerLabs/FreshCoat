@@ -38,6 +38,7 @@ private class FakeHomeAssistant(states: Map<String, EntityState>) : HomeAssistan
             },
         ).jsonObject
     override val baseUrl = "https://ha.example.com/".toHttpUrl()
+    override val dashboardUpdates = kotlinx.coroutines.flow.emptyFlow<String>()
     override suspend fun lovelaceConfig(urlPath: String): JsonObject = error("previews have no dashboards")
     override suspend fun currentUser() = HaUser("preview", "Wall Tablet", isAdmin = false)
 }

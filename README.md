@@ -56,8 +56,9 @@ it.
 
 To make it in HA: Settings → Dashboards → Add dashboard (URL `freshcoat-config`,
 not in the sidebar, not admin-only, since the tablets' users aren't admins),
-then ⋮ → Edit → ⋮ → Raw configuration editor, and paste the config. The app
-reloads it on every reconnect and from the admin panel.
+then ⋮ → Edit → ⋮ → Raw configuration editor, and paste the config. The
+tablets reload it as soon as it's saved, on every reconnect, and from the
+admin panel.
 
 `devices` is keyed by the name of the HA user each tablet signs in as, so
 give each tablet its own non-admin HA user.

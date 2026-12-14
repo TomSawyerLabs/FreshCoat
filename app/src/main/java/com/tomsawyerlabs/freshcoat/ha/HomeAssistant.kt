@@ -1,5 +1,6 @@
 package com.tomsawyerlabs.freshcoat.ha
 
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonObject
 import okhttp3.HttpUrl
@@ -34,6 +35,9 @@ interface HomeAssistant {
 
     /** Where HA is, for the plain-HTTP things it serves (`/local/…`, media art). */
     val baseUrl: HttpUrl
+
+    /** The url_path of each dashboard saved in HA from now on (HA's `lovelace_updated` event). */
+    val dashboardUpdates: Flow<String>
 
     /** A dashboard's raw config (`lovelace/config`). Waits for a connection. */
     suspend fun lovelaceConfig(urlPath: String): JsonObject
