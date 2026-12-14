@@ -518,20 +518,26 @@ fun DrawScope.drawWarehouseLive(
             modeColor != null && s.state != "off" -> pen.box(chip.whole, MapColors.card, modeColor, 2.5f, 12f)
             else -> pen.box(chip.whole, MapColors.card, MapColors.divider, 1.5f, 12f)
         }
-        val modeAnchor = if (cl.tall) Anchor.End else Anchor.Start
         val tempFont = if (cl.tall) Font.Huge else Font.Big
-        val targetFont = if (cl.tall) Font.Normal else Font.Small
         pen.text(cl.config.name, cl.nameAt, if (cl.tall) Font.Bold else Font.Normal, Anchor.Start)
         if (!live) {
-            pen.text("?", cl.modeAt, Font.Mode, modeAnchor)
+            if (!cl.tall) pen.text("?", cl.modeAt, Font.Mode, Anchor.Start)
             pen.text("—", cl.tempAt, tempFont)
-            pen.text(s?.state ?: "missing", cl.targetAt, targetFont)
+            pen.text(s?.state ?: "missing", cl.targetAt, if (cl.tall) Font.Normal else Font.Small)
         } else {
-            pen.text(HVAC_LABEL[s.state] ?: s.state.uppercase(), cl.modeAt, Font.Mode, modeAnchor, modeColor.takeIf { s.state != "off" })
+            val mode = HVAC_LABEL[s.state] ?: s.state.uppercase()
             val cur = attr(s, "current_temperature")
             pen.text(if (cur != null) "${cur.roundToInt()}°" else "—", cl.tempAt, tempFont)
-            val target = overlay.drafts[cl.config.entity] ?: attr(s, "temperature")
-            pen.text(if (s.state == "off") "off · ${fmt(target)}°" else "→ ${fmt(target)}°", cl.targetAt, targetFont)
+            val target = fmt(overlay.drafts[cl.config.entity] ?: attr(s, "temperature"))
+            if (cl.tall) {
+                // The top-right corner stays clear (the map's turn button can sit
+                // there), so the mode goes on the setpoint line.
+                val line = if (s.state == "off") "$mode · $target°" else "$mode → $target°"
+                pen.text(line, cl.targetAt, Font.Bold, color = modeColor.takeIf { s.state != "off" } ?: MapColors.dim)
+            } else {
+                pen.text(mode, cl.modeAt, Font.Mode, Anchor.Start, modeColor.takeIf { s.state != "off" })
+                pen.text(if (s.state == "off") "off · $target°" else "→ $target°", cl.targetAt, Font.Small)
+            }
         }
         for ((box, label, at) in listOf(Triple(cl.minus, "−", cl.minusAt), Triple(cl.plus, "+", cl.plusAt))) {
             pen.box(box, Palette.ink.copy(alpha = 0.06f), MapColors.divider, 1.2f, if (cl.tall) 8f else 6f)
