@@ -14,16 +14,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -245,6 +248,7 @@ private fun GateTile(config: SiteConfig, states: Map<String, EntityState>, ha: H
     val action = rememberAction<Boolean>(ha, "Gate", s == "open")
     val (domain, service) = serviceOf(gate.openScript)
     Tile(
+        icon = if (s == "open" || moving) Mdi.gateOpen else Mdi.gate,
         title = when {
             s == "open" -> "OPEN"
             s == "closed" -> "Open Gate"
@@ -275,6 +279,7 @@ private fun BathroomTile(config: SiteConfig, states: Map<String, EntityState>, h
     val action = rememberAction<Boolean>(ha, "Bathroom", active)
     val (domain, service) = serviceOf(bath.unlockScript)
     Tile(
+        icon = Mdi.toilet,
         title = if (active) "Bathroom Unlocked" else "Unlock Bathroom",
         detail = countdown(states[bath.countdown]),
         hint = if (active) "Hold to lock now" else null,
@@ -293,6 +298,7 @@ private fun LockupTile(config: SiteConfig, states: Map<String, EntityState>, ha:
     val action = rememberAction<Unit>(ha, "Lockup", null)
     val (domain, service) = serviceOf(config.lockup.script)
     Tile(
+        icon = Mdi.lock,
         title = "Lockup",
         detail = when (door) {
             "on" -> "Back door OPEN"
@@ -318,6 +324,12 @@ private fun AllLightsTile(config: SiteConfig, states: Map<String, EntityState>, 
     val all = androidx.compose.runtime.remember(config.shopMap) { ShopLights(config.shopMap).all }
     val state = all.state(states)
     Tile(
+        icon = when (state) {
+            ZoneState.On -> Mdi.lightbulbOn
+            ZoneState.Half -> Mdi.lightbulbOnOutline
+            ZoneState.Off -> Mdi.lightbulbOff
+            ZoneState.Mixed, is ZoneState.Unavailable -> Mdi.lightbulbAlertOutline
+        },
         title = "All Lights",
         detail = when (state) {
             ZoneState.On -> "On"
@@ -346,6 +358,7 @@ private fun entity(id: String) = buildJsonObject { put("entity_id", JsonPrimitiv
 
 @Composable
 private fun Tile(
+    icon: ImageVector,
     title: String,
     detail: String?,
     hint: String?,
@@ -357,7 +370,7 @@ private fun Tile(
     modifier: Modifier,
 ) {
     val shape = RoundedCornerShape(16.dp)
-    Box(
+    BoxWithConstraints(
         modifier
             .clip(shape)
             .background(Palette.surface)
@@ -367,7 +380,11 @@ private fun Tile(
             .padding(12.dp),
         contentAlignment = Alignment.Center,
     ) {
+        // As big as the Lovelace button-card drew it: 40% of the tile's width,
+        // leaving room below for the text.
+        val iconSize = minOf(maxWidth * 0.4f, maxHeight * 0.4f)
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, contentDescription = null, tint = Palette.icon, modifier = Modifier.size(iconSize))
             Text(title, fontSize = 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             if (detail != null) Text(detail, fontSize = 20.sp, textAlign = TextAlign.Center)
             if (error != null) {

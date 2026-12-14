@@ -34,13 +34,13 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-/** The colours of the HA dark theme the Lovelace card drew with. */
+/** The colours of the HA theme the Lovelace card drew with; they follow [Palette]. */
 private object MapColors {
-    val text = Palette.text
-    val dim = Palette.textDim
-    val divider = Color.White.copy(alpha = 0.12f)
-    val card = Palette.surface
-    val error = Palette.error
+    val text get() = Palette.text
+    val dim get() = Palette.textDim
+    val divider get() = Palette.ink.copy(alpha = 0.12f)
+    val card get() = Palette.surface
+    val error get() = Palette.error
     val success = Color(0xFF43A047)
     val primary = Palette.primary
     val amber = Palette.amber
@@ -63,16 +63,19 @@ private object MapColors {
 }
 
 /** Text sizes, in drawing units, from the card's stylesheet. */
-private enum class Font(val units: Float, val color: Color, val weight: FontWeight = FontWeight.Normal, val alpha: Float = 1f) {
-    Normal(16f, MapColors.text),
-    Small(13f, MapColors.dim),
-    FLabel(15f, MapColors.dim, alpha = 0.85f),
-    BayLabel(170f, MapColors.text, FontWeight.Bold, 0.08f),
-    Big(30f, MapColors.text, FontWeight.Medium),
-    Bold(18f, MapColors.text, FontWeight.Bold),
-    Grid(12f, MapColors.dim, alpha = 0.75f),
-    Marker(13f, MapColors.primary),
-    Mode(13f, MapColors.dim, FontWeight.Bold),
+private enum class Font(val units: Float, private val pick: () -> Color, val weight: FontWeight = FontWeight.Normal, val alpha: Float = 1f) {
+    Normal(16f, { MapColors.text }),
+    Small(13f, { MapColors.dim }),
+    FLabel(15f, { MapColors.dim }, alpha = 0.85f),
+    BayLabel(170f, { MapColors.text }, FontWeight.Bold, 0.08f),
+    Big(30f, { MapColors.text }, FontWeight.Medium),
+    Bold(18f, { MapColors.text }, FontWeight.Bold),
+    Grid(12f, { MapColors.dim }, alpha = 0.75f),
+    Marker(13f, { MapColors.primary }),
+    Mode(13f, { MapColors.dim }, FontWeight.Bold),
+    ;
+
+    val color: Color get() = pick()
 }
 
 private const val LINE_UNITS = 16f
@@ -217,7 +220,7 @@ private fun DrawScope.featureBox(pen: Pen, f: WarehouseMapConfig.Feature, b: Box
     val grey = MapColors.grey.copy(alpha = 0.45f)
     when (state) {
         "on" -> pen.box(b, MapColors.success.copy(alpha = 0.35f), MapColors.success, 2.5f)
-        "unavailable" -> pen.box(b, Color.White.copy(alpha = 0.03f), MapColors.error, 1.5f, dash = 5f to 4f)
+        "unavailable" -> pen.box(b, Palette.ink.copy(alpha = 0.03f), MapColors.error, 1.5f, dash = 5f to 4f)
         else -> {
             if (f.kind == "storage") {
                 // Hatched: 45° lines 8 units apart.
@@ -229,13 +232,13 @@ private fun DrawScope.featureBox(pen: Pen, f: WarehouseMapConfig.Feature, b: Box
                     val hPx = b.height.toFloat() * pen.scale
                     var k = -hPx
                     while (k < wPx) {
-                        drawLine(Color.White.copy(alpha = 0.12f), Offset(l + k, t + hPx), Offset(l + k + hPx, t), 3f * pen.scale)
+                        drawLine(Palette.ink.copy(alpha = 0.12f), Offset(l + k, t + hPx), Offset(l + k + hPx, t), 3f * pen.scale)
                         k += step * sqrt(2f)
                     }
                 }
                 pen.box(b, null, grey, 1.5f)
             } else {
-                pen.box(b, Color.White.copy(alpha = 0.03f), grey, 1.5f)
+                pen.box(b, Palette.ink.copy(alpha = 0.03f), grey, 1.5f)
             }
         }
     }
@@ -458,12 +461,12 @@ fun DrawScope.drawWarehouseLive(
         val stem = t.stem.state(states)
         val stemPending = overlay.pending[t.stem.name] != null
         when {
-            stemPending -> pen.box(t.stemBox, Color.White.copy(alpha = 0.02f), MapColors.primary, 2f, 20f, 5f to 4f)
+            stemPending -> pen.box(t.stemBox, Palette.ink.copy(alpha = 0.02f), MapColors.primary, 2f, 20f, 5f to 4f)
             stem == ZoneState.On -> pen.box(t.stemBox, MapColors.amber.copy(alpha = 0.12f), MapColors.amber, 2f, 20f)
             stem == ZoneState.Half -> pen.box(t.stemBox, MapColors.orange.copy(alpha = 0.08f), MapColors.orange, 2f, 20f)
-            stem == ZoneState.Mixed -> pen.box(t.stemBox, Color.White.copy(alpha = 0.02f), MapColors.divider, 1.2f, 20f, 6f to 4f)
-            stem is ZoneState.Unavailable -> pen.box(t.stemBox, Color.White.copy(alpha = 0.02f), MapColors.error, 1.2f, 20f, 3f to 5f)
-            else -> pen.box(t.stemBox, Color.White.copy(alpha = 0.02f), MapColors.divider, 1.2f, 20f)
+            stem == ZoneState.Mixed -> pen.box(t.stemBox, Palette.ink.copy(alpha = 0.02f), MapColors.divider, 1.2f, 20f, 6f to 4f)
+            stem is ZoneState.Unavailable -> pen.box(t.stemBox, Palette.ink.copy(alpha = 0.02f), MapColors.error, 1.2f, 20f, 3f to 5f)
+            else -> pen.box(t.stemBox, Palette.ink.copy(alpha = 0.02f), MapColors.divider, 1.2f, 20f)
         }
         val status = when (stem) {
             ZoneState.Mixed -> "Mixed"
@@ -494,9 +497,9 @@ fun DrawScope.drawWarehouseLive(
             val accent = when (lv) { Level.Off -> MapColors.grey; Level.Half -> MapColors.orange; Level.On -> MapColors.amber }
             val fillAlpha = when (lv) { Level.Off -> 0.3f; Level.Half -> 0.3f; Level.On -> 0.4f }
             when {
-                pending == lv -> pen.box(box, Color.White.copy(alpha = 0.06f), MapColors.primary, 2f, 8f, 5f to 4f)
+                pending == lv -> pen.box(box, Palette.ink.copy(alpha = 0.06f), MapColors.primary, 2f, 8f, 5f to 4f)
                 st.level == lv -> pen.box(box, accent.copy(alpha = fillAlpha), accent, 2f, 8f)
-                else -> pen.box(box, Color.White.copy(alpha = 0.06f), MapColors.divider, 1.2f, 8f)
+                else -> pen.box(box, Palette.ink.copy(alpha = 0.06f), MapColors.divider, 1.2f, 8f)
             }
             pen.text(lv.label, a.buttonCentres[i], if (a.tall) Font.Big else Font.Normal)
         }
@@ -527,14 +530,14 @@ fun DrawScope.drawWarehouseLive(
             pen.text(if (s.state == "off") "off · ${fmt(target)}°" else "→ ${fmt(target)}°", chip.at(-0.8, -0.4), Font.Small)
         }
         for ((box, label, x) in listOf(Triple(cl.minus, "−", 3.6), Triple(cl.plus, "+", 6.6))) {
-            pen.box(box, Color.White.copy(alpha = 0.06f), MapColors.divider, 1.2f, 6f)
+            pen.box(box, Palette.ink.copy(alpha = 0.06f), MapColors.divider, 1.2f, 6f)
             pen.text(label, chip.at(x, 2.3), Font.Normal)
         }
         val follow = cl.config.follow
         if (cl.follow != null && follow != null) {
             val fs = state(follow)
             if (fs == "on") pen.box(cl.follow, MapColors.primary.copy(alpha = 0.16f), MapColors.primary, 2f, 8f)
-            else pen.box(cl.follow, Color.White.copy(alpha = 0.03f), MapColors.divider, 1.2f, 8f)
+            else pen.box(cl.follow, Palette.ink.copy(alpha = 0.03f), MapColors.divider, 1.2f, 8f)
             val word = when (fs) {
                 "on" -> "Follows ${c.hvacMaster?.name ?: "master"}"
                 "off" -> "On its own"
@@ -557,14 +560,14 @@ fun DrawScope.drawWarehouseLive(
         val target = overlay.drafts[m.config.entity] ?: attr(s, "temperature")
         pen.text(if (live) "${fmt(target)}°" else "—", m.tempAt, Font.Big)
         for ((btn, label) in listOf(m.minus to "−", m.plus to "+")) {
-            pen.box(btn.first, Color.White.copy(alpha = 0.06f), MapColors.divider, 1.2f, 6f)
+            pen.box(btn.first, Palette.ink.copy(alpha = 0.06f), MapColors.divider, 1.2f, 6f)
             pen.text(label, btn.second, Font.Bold)
         }
         for ((mode, box, at) in m.modes) {
             val active = s?.state == mode
             val color = MapColors.mode(mode)!!
             if (active) pen.box(box, color.copy(alpha = 0.3f), color, 2f, 8f)
-            else pen.box(box, Color.White.copy(alpha = 0.06f), MapColors.divider, 1.2f, 8f)
+            else pen.box(box, Palette.ink.copy(alpha = 0.06f), MapColors.divider, 1.2f, 8f)
             pen.text(HVAC_LABEL.getValue(mode), at, if (m.tall) Font.Bold else Font.Small)
         }
         for ((q, box, at) in m.quick) {
@@ -573,10 +576,10 @@ fun DrawScope.drawWarehouseLive(
                 (q.fanMode == null || s.attributes["fan_mode"]?.jsonPrimitive?.content == q.fanMode)
             val color = MapColors.mode(q.hvacMode)!!
             if (active) pen.box(box, color.copy(alpha = 0.3f), color, 2f, 8f)
-            else pen.box(box, Color.White.copy(alpha = 0.06f), MapColors.divider, 1.2f, 8f)
+            else pen.box(box, Palette.ink.copy(alpha = 0.06f), MapColors.divider, 1.2f, 8f)
             pen.text(if (m.tall) q.name else q.name.replaceFirst(' ', '\n'), at, if (m.tall) Font.Bold else Font.Small)
         }
-        pen.box(m.fan.first, Color.White.copy(alpha = 0.06f), MapColors.divider, 1.2f, 8f)
+        pen.box(m.fan.first, Palette.ink.copy(alpha = 0.06f), MapColors.divider, 1.2f, 8f)
         val fan = s?.attributes?.get("fan_mode")?.jsonPrimitive?.content
         pen.text(if (live) "Fan ${fan ?: "—"} ›" else (s?.state ?: "missing"), m.fan.second, Font.Small)
     }

@@ -15,6 +15,9 @@ locks the tablet down as a kiosk.
 - **Kiosk:** as Device Owner it's the home screen, starts on boot, pins
   itself, hides the status bar, keeps the screen on, and updates itself.
 - **Admin escape hatch:** hold the top-left corner for 5 s, enter the PIN.
+- **Looks like HA:** HA's default light or dark theme, following the
+  tablet's dark-mode setting, and the dashboard's Material Design Icons
+  ([Pictogrammers](https://pictogrammers.com/library/mdi/), Apache-2.0).
 
 Android 9 (API 28) or newer.
 

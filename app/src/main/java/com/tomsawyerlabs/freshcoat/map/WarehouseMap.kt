@@ -33,6 +33,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -98,7 +99,7 @@ fun WarehouseMap(
     idleMs: Long,
     modifier: Modifier = Modifier,
 ) {
-    var rotation by rememberSaveable(config.rotation) { mutableStateOf(config.rotation) }
+    var rotation by rememberSaveable(config.rotation) { mutableIntStateOf(config.rotation) }
     val scene = remember(config, rotation) { WarehouseScene(WarehouseGeometry(config, rotation)) }
     val scope = rememberCoroutineScope()
     val controller = remember(ha, config) { MapController(scope, ha) }
