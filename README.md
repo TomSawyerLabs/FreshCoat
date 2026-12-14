@@ -112,9 +112,9 @@ CI builds every push to `master` and publishes a GitHub Release
 A release is not a deploy. The tablets poll the pin URL named in the site
 config (`update.pin_url`), which ops publishes; to roll out a build, copy
 its `pin.json` into ops. A tablet installs a pin whose `version_code` is
-higher than its own, after checking the APK's SHA-256 against the pin and
-its signing certificate against the installed app's, once nobody has
-touched the screen for 2 minutes. Android never installs a lower
+higher than its own, after checking the APK's SHA-256 against the pin,
+once nobody has touched the screen for 2 minutes. Android's installer
+refuses an update signed with a different key, and never installs a lower
 `version_code`, so a rollback is a new commit (a revert) and a new pin.
 
 `version_code` is the number of commits on `master`, so builds only ever

@@ -4,7 +4,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
-import android.content.pm.PackageManager
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,10 +55,10 @@ sealed interface UpdateState {
 
 /**
  * Self-update. Fetches the pin; if it names a newer build, downloads it,
- * checks its SHA-256 against the pin and its signing certificate against the
- * running app's, and installs it with [PackageInstaller]. As Device Owner the
- * install needs no tap. Android never installs a lower versionCode over a
- * higher one, so a rollback ships as a new build.
+ * checks its SHA-256 against the pin, and installs it with [PackageInstaller].
+ * The installer itself refuses an update signed with a different key. As
+ * Device Owner the install needs no tap. Android never installs a lower
+ * versionCode over a higher one, so a rollback ships as a new build.
  */
 class Updater(
     private val context: Context,
@@ -124,21 +123,7 @@ class Updater(
         }
         val actual = sha256(apk)
         check(actual == pin.sha256) { "APK SHA-256 is $actual, the pin says ${pin.sha256}" }
-        checkSameSigner(apk)
         return apk
-    }
-
-    private fun checkSameSigner(apk: File) {
-        val pm = context.packageManager
-        val flags = PackageManager.GET_SIGNING_CERTIFICATES
-        val ours = pm.getPackageInfo(context.packageName, flags).signingInfo
-            ?: error("No signing info for the running app")
-        val theirs = pm.getPackageArchiveInfo(apk.path, flags)?.signingInfo
-            ?: error("The downloaded APK isn't a readable, signed package")
-        val digest = { sigs: Array<android.content.pm.Signature> -> sigs.map { sha256(it.toByteArray()) }.toSet() }
-        check(digest(ours.apkContentsSigners) == digest(theirs.apkContentsSigners)) {
-            "The downloaded APK is signed with a different key"
-        }
     }
 
     private fun commit(apk: File) {
