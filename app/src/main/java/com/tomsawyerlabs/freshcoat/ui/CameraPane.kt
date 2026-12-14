@@ -61,7 +61,7 @@ fun CameraPane(cameras: List<CameraConfig>, modifier: Modifier = Modifier) {
     if (LocalInspectionMode.current) {
         // Previews have no player: show where the video goes.
         Box(modifier.clip(RoundedCornerShape(16.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
-            Text("${cameras.first().name} (live video)", color = Palette.textDim)
+            Text("${cameras.first().name} (live video)", color = OnVideoDim)
         }
         return
     }
@@ -158,7 +158,7 @@ fun CameraPane(cameras: List<CameraConfig>, modifier: Modifier = Modifier) {
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 Text(
                     if (error != null) "${camera.name}: can't reach the camera, retrying… ($error)" else "Connecting to ${camera.name}…",
-                    color = Palette.textDim,
+                    color = OnVideoDim,
                     fontSize = 15.sp,
                     modifier = Modifier.padding(16.dp),
                 )
@@ -171,15 +171,19 @@ fun CameraPane(cameras: List<CameraConfig>, modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(camera.name, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(camera.name, color = OnVideo, fontSize = 15.sp, fontWeight = FontWeight.Bold)
             if (cameras.size > 1) {
                 cameras.indices.forEach { i ->
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (i == index) Palette.text else Palette.textDim.copy(alpha = 0.4f)))
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (i == index) OnVideo else OnVideoDim.copy(alpha = 0.4f)))
                 }
             }
         }
     }
 }
+
+/** Text over the video, which is black or dark in either theme. */
+private val OnVideo = Color.White
+private val OnVideoDim = Color.White.copy(alpha = 0.7f)
 
 private const val TAG = "FreshCoat/Camera"
 private const val LIVE_BUFFER_MS = 1_000
