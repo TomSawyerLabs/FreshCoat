@@ -31,6 +31,9 @@ class MainActivity : ComponentActivity() {
     private val app get() = application as FreshCoatApp
     private var suggestedHaUrl by mutableStateOf<String?>(null)
 
+    /** The system bars stay hidden: a kiosk not unlocked for an admin. */
+    private var fullScreen = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         suggestedHaUrl = intent.getStringExtra(EXTRA_HA_URL)
@@ -66,6 +69,23 @@ class MainActivity : ComponentActivity() {
         intent.getStringExtra(EXTRA_HA_URL)?.let { suggestedHaUrl = it }
     }
 
+    // Android 9 brings the bars back whenever the window loses focus (a dialog,
+    // the lock-task toast), and the policy only reruns when state changes.
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) applySystemBars()
+    }
+
+    private fun applySystemBars() {
+        val insets = WindowCompat.getInsetsController(window, window.decorView)
+        if (fullScreen) {
+            insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            insets.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            insets.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_DOWN) app.controller.touched()
         return super.dispatchTouchEvent(ev)
@@ -79,13 +99,8 @@ class MainActivity : ComponentActivity() {
         } else {
             window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
-        val insets = WindowCompat.getInsetsController(window, window.decorView)
-        if (profile?.kiosk == true && !adminUnlocked) {
-            insets.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            insets.hide(WindowInsetsCompat.Type.systemBars())
-        } else {
-            insets.show(WindowInsetsCompat.Type.systemBars())
-        }
+        fullScreen = profile?.kiosk == true && !adminUnlocked
+        applySystemBars()
         if (!kiosk.isDeviceOwner || profile == null) return
         kiosk.applyCommonSettings()
         when {
