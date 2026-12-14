@@ -25,6 +25,9 @@ class LyricsTest {
     fun `no lyrics parses to an empty track`() {
         val none = LyricsData.parse("""{"title": "Song", "has_lyrics": false}""")
         assertEquals(-1, none.lineAt(10.0))
+        // What the app writes between tracks.
+        val idle = LyricsData.parse("""{"artist": "", "title": "", "start_time": 0, "lines": null, "has_lyrics": false}""")
+        assertTrue(idle.lines.isEmpty())
     }
 
     @Test

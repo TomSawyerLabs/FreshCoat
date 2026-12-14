@@ -27,7 +27,11 @@ data class LyricsData(
     }
 
     companion object {
-        private val json = Json { ignoreUnknownKeys = true }
+        // It writes `"lines": null` between tracks; that reads as no lines.
+        private val json = Json {
+            ignoreUnknownKeys = true
+            coerceInputValues = true
+        }
 
         fun parse(text: String): LyricsData = json.decodeFromString(serializer(), text)
     }
