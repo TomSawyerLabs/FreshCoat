@@ -7,7 +7,9 @@ locks the tablet down as a kiosk.
 
 - **Main screen:** Gate, Bathroom, Lockup and All Lights; the live cameras;
   the weather and forecast; a calendar, or what's playing with synced
-  lyrics; and the thermostats.
+  lyrics; and the thermostats. With a `warehouse_map`, the map takes the
+  middle instead: the whole building to scale, with the lights, heat pumps,
+  doors, printers and fans drawn and controlled where they are.
 - **Shop map:** a to-scale map of the shop's light Ts, every channel drawn
   live, with a toggle on each T's bar and Off / Half / On along each stem.
 - **Kiosk:** as Device Owner it's the home screen, starts on boot, pins
@@ -50,6 +52,16 @@ The optional panels (leave a key out and that panel isn't shown):
   AppDaemon app writes under HA's `www/`; while the player plays, its lyrics
   take the calendar's place.
 
+`warehouse_map` (optional) puts a to-scale, top-down map of the building on
+the main screen, the same shape as ops's `warehouse-map-card` config less
+what only made sense in Lovelace (`left`, `right`, `idle_reset`, the
+printers' `navigation_path`, `here.device_model`), plus `set_lights_script`.
+Its shape is [`WarehouseMapConfig`](app/src/main/java/com/tomsawyerlabs/freshcoat/config/WarehouseMapConfig.kt).
+Tap a T's bar to toggle it and its stem to step On → Half → Off; tap a heat
+pump's ± to change its setpoint (taps collect into one call), or the chip
+for its full controls. A unit that is off refuses ± and fan changes, since
+an LG unit given either turns itself on.
+
 A tablet only ignores a key it doesn't know if it's an older build, so add a
 new key to the config after the tablets have updated to a build that reads
 it.
@@ -91,8 +103,9 @@ One visit, with a laptop that has `adb` (Android platform-tools).
    `adb shell am start -n com.tomsawyerlabs.freshcoat/.MainActivity --es ha_url https://<your-ha>`.
    Then the tablet's HA username and password. It locks down as soon as the
    config loads.
-7. **Developer options off** again (Settings → System → Developer options →
-   off). The undo of step 1.
+7. **Leave USB debugging on.** It's the way back in when something goes
+   wrong; without it, the only way in is a factory reset. Do turn network
+   adb back off (reboot the tablet, or `adb usb`).
 
 After that nobody needs to visit the tablet: it updates itself, and an
 admin can restart it from the admin panel.
@@ -143,13 +156,22 @@ outside GitHub.
   store.
 - `config/` — the site config read from HA.
 - `lights/` — Off / Half / On logic, the same rule as HA's `script.set_lights`.
-- `map/` — the shop map: geometry (`FloorPlan`), the FRC field, and drawing.
+- `map/` — the shop map (`FloorPlan`) and the warehouse map: geometry
+  (`WarehouseGeometry`), tap targets (`WarehouseScene`), drawing in layers
+  (the floor once, fans, then live state), the FRC field.
 - `kiosk/` — Device Owner policy, the admin PIN.
 - `update/` — self-update.
 - `weather/`, `calendar/`, `music/` — reading the forecast, events and synced lyrics.
 - `ui/` — the screens.
 
 Debug builds also have `.preview.PreviewActivity`: the main screen with
-made-up data, for checking layouts on an emulator, with its cameras
-optionally on a real stream:
-`adb shell am start -n com.tomsawyerlabs.freshcoat/.preview.PreviewActivity --es rtsp_url rtsp://…`
+made-up data, for checking layouts on an emulator. `--es rtsp_url rtsp://…`
+points its cameras at a real stream, and `--es dashboard <file>` draws a real
+`freshcoat-config` dashboard (pushed to the device, never committed) with
+made-up states. Where FreshCoat is the home app (Device Owner), add
+`-f 0x18000000` so it opens in a task of its own:
+
+```bash
+adb push site.json /data/local/tmp/site.json
+adb shell am start -f 0x18000000 -n com.tomsawyerlabs.freshcoat/.preview.PreviewActivity --es dashboard /data/local/tmp/site.json
+```

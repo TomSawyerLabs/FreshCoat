@@ -10,8 +10,8 @@ import kotlinx.serialization.json.JsonObject
  * Everything site-specific, read from Home Assistant after login: the
  * `freshcoat` key of the dashboard [DASHBOARD]'s raw config. Nothing here is
  * in the app's (public) source. Every field is required except the optional
- * panels (cameras, weather, calendar, music); a missing or wrong one stops the
- * app with a message naming it rather than guessing.
+ * panels (cameras, weather, calendar, music, the warehouse map); a missing or
+ * wrong one stops the app with a message naming it rather than guessing.
  */
 @Serializable
 data class SiteConfig(
@@ -35,6 +35,8 @@ data class SiteConfig(
     val weather: WeatherConfig? = null,
     val calendar: CalendarConfig? = null,
     val music: MusicConfig? = null,
+    /** When set, the main screen is built around this map instead of the tiles and thermostats. */
+    @SerialName("warehouse_map") val warehouseMap: WarehouseMapConfig? = null,
 ) {
     /** Every entity the screens read, for the state subscription. */
     fun entityIds(): Set<String> = buildSet {
@@ -49,6 +51,7 @@ data class SiteConfig(
         weather?.let { add(it.entity) }
         calendar?.let { add(it.entity) }
         music?.let { add(it.player) }
+        warehouseMap?.let { addAll(it.entityIds()) }
     }
 
     fun validate(): SiteConfig {
@@ -92,6 +95,7 @@ data class SiteConfig(
             require(it.entity.startsWith("calendar.")) { "calendar.entity must be a calendar.* entity" }
             require(it.days in 1..31) { "calendar.days must be 1–31" }
         }
+        warehouseMap?.validate()
         music?.let {
             requireEntityId("music.player", it.player)
             require(it.player.startsWith("media_player.")) { "music.player must be a media_player.* entity" }

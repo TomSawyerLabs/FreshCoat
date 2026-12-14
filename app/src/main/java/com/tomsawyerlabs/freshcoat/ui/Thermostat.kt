@@ -50,6 +50,12 @@ fun Thermostat(
     state: EntityState?,
     ha: HomeAssistant,
     modifier: Modifier = Modifier,
+    /**
+     * Whether − and + work while the unit is off. The LG units turn
+     * themselves on when given a setpoint, and lose their old one, so not
+     * by default.
+     */
+    stepWhileOff: Boolean = false,
 ) {
     val attrs = state?.attributes
     fun attr(name: String) = attrs?.get(name)?.jsonPrimitive?.doubleOrNull
@@ -60,6 +66,7 @@ fun Thermostat(
     val max = attr("max_temp")
     val mode = state?.state
     val available = state != null && mode != "unavailable" && mode != "unknown"
+    val canStep = available && (stepWhileOff || mode != "off")
 
     val setpoint = rememberAction<Double>(ha, "${config.name} setpoint", target)
     val modeAction = rememberAction<String>(ha, "${config.name} mode", mode)
@@ -95,7 +102,7 @@ fun Thermostat(
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            RoundButton("−", enabled = available && shown != null) {
+            RoundButton("−", enabled = canStep && shown != null) {
                 val base = shown ?: return@RoundButton
                 draft = clamp(base - step, min, max)
             }
@@ -105,7 +112,7 @@ fun Thermostat(
                 fontWeight = FontWeight.Bold,
                 color = if (draft != null || setpoint.pending != null) Palette.primary else Palette.text,
             )
-            RoundButton("+", enabled = available && shown != null) {
+            RoundButton("+", enabled = canStep && shown != null) {
                 val base = shown ?: return@RoundButton
                 draft = clamp(base + step, min, max)
             }

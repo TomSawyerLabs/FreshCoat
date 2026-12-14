@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -28,10 +29,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.tomsawyerlabs.freshcoat.config.SiteConfig
+import com.tomsawyerlabs.freshcoat.config.WarehouseMapConfig
 import com.tomsawyerlabs.freshcoat.ha.EntityState
 import com.tomsawyerlabs.freshcoat.ha.HomeAssistant
 import com.tomsawyerlabs.freshcoat.lights.ShopLights
 import com.tomsawyerlabs.freshcoat.lights.ZoneState
+import com.tomsawyerlabs.freshcoat.map.WarehouseGeometry
+import com.tomsawyerlabs.freshcoat.map.WarehouseMap
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -41,7 +45,8 @@ import okhttp3.OkHttpClient
  * The door's main screen: the four big buttons, the cameras, the weather,
  * the calendar or what's playing, and the thermostats. Landscape is three
  * columns; portrait stacks them and scrolls. Panels the config leaves out
- * aren't shown.
+ * aren't shown. With a warehouse map in the config, the map is the middle of
+ * the screen instead ([WarehouseScreen]).
  */
 @Composable
 fun MainScreen(
@@ -50,8 +55,14 @@ fun MainScreen(
     ha: HomeAssistant,
     http: OkHttpClient,
     onOpenLights: () -> Unit,
+    showMarker: Boolean,
+    lastTouch: Long,
     modifier: Modifier = Modifier,
 ) {
+    config.warehouseMap?.let {
+        WarehouseScreen(config, it, states, ha, http, showMarker, lastTouch, modifier)
+        return
+    }
     val gap = 12.dp
     val music = config.music
     val musicState = music?.let { states[it.player] }
@@ -127,6 +138,94 @@ fun MainScreen(
                 weather(Modifier.fillMaxWidth())
                 if (config.calendar != null || music != null) agenda(Modifier.height(h * 0.45f).fillMaxWidth())
                 thermostats(Modifier.height(h * 0.5f).fillMaxWidth(), 2)
+            }
+        }
+    }
+}
+
+/**
+ * The warehouse map in the middle, as big as the height allows; the gate,
+ * bathroom and lockup buttons and the weather on its left; the camera, what's
+ * playing, and the lyrics or calendar on its right. Portrait puts the map on
+ * top and the rest under it.
+ */
+@Composable
+private fun WarehouseScreen(
+    config: SiteConfig,
+    map: WarehouseMapConfig,
+    states: Map<String, EntityState>,
+    ha: HomeAssistant,
+    http: OkHttpClient,
+    showMarker: Boolean,
+    lastTouch: Long,
+    modifier: Modifier,
+) {
+    val gap = 12.dp
+    val music = config.music
+    val musicState = music?.let { states[it.player] }
+    val playingWithLyrics = music?.lyricsPath != null && musicPlaying(musicState)
+    val mapView: @Composable (Modifier) -> Unit = { m ->
+        WarehouseMap(
+            map,
+            states,
+            ha,
+            showMarker,
+            config.hvacModes,
+            lastTouch,
+            config.idleReturnSeconds * 1000L,
+            m.clip(RoundedCornerShape(16.dp)).background(Palette.surface).padding(6.dp),
+        )
+    }
+    val buttons: @Composable (Modifier) -> Unit = { m ->
+        Column(m, verticalArrangement = Arrangement.spacedBy(gap)) {
+            GateTile(config, states, ha, Modifier.weight(1f).fillMaxWidth())
+            BathroomTile(config, states, ha, Modifier.weight(1f).fillMaxWidth())
+            LockupTile(config, states, ha, Modifier.weight(1f).fillMaxWidth())
+        }
+    }
+    val media: @Composable (Modifier) -> Unit = { m ->
+        Column(m, verticalArrangement = Arrangement.spacedBy(gap)) {
+            if (config.cameras.isNotEmpty()) CameraPane(config.cameras, Modifier.fillMaxWidth().aspectRatio(4f / 3f))
+            if (music != null && musicState != null && musicActive(musicState)) {
+                NowPlaying(music, musicState, ha, http, Modifier.fillMaxWidth())
+            }
+            if (music != null && playingWithLyrics) {
+                LyricsPane(music, ha, http, Modifier.weight(1f).fillMaxWidth())
+            } else {
+                config.calendar?.let { CalendarPane(it, states[it.entity], ha, Modifier.weight(1f).fillMaxWidth()) }
+            }
+        }
+    }
+    BoxWithConstraints(modifier.fillMaxSize().padding(gap)) {
+        // The map's shape at its configured turn, padding included.
+        val geo = WarehouseGeometry(map, map.rotation)
+        val aspect = (geo.viewWidth / geo.viewHeight).toFloat()
+        if (maxWidth > maxHeight) {
+            val sideMin = 260.dp
+            val mapWidth = minOf(maxHeight * aspect, maxWidth - (sideMin + gap) * 2)
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                    buttons(Modifier.weight(1f).fillMaxWidth())
+                    config.weather?.let { WeatherPane(it, states[it.entity], ha, Modifier.fillMaxWidth()) }
+                }
+                mapView(Modifier.width(mapWidth).fillMaxHeight())
+                media(Modifier.weight(1f).fillMaxHeight())
+            }
+        } else {
+            val h = maxHeight
+            val w = maxWidth
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                mapView(Modifier.fillMaxWidth().height(minOf(w / aspect, h * 0.7f)))
+                Row(Modifier.fillMaxWidth().height(h * 0.15f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    GateTile(config, states, ha, Modifier.weight(1f).fillMaxHeight())
+                    BathroomTile(config, states, ha, Modifier.weight(1f).fillMaxHeight())
+                    LockupTile(config, states, ha, Modifier.weight(1f).fillMaxHeight())
+                }
+                config.weather?.let { WeatherPane(it, states[it.entity], ha, Modifier.fillMaxWidth()) }
+                media(Modifier.fillMaxWidth().height(h * 0.6f))
             }
         }
     }

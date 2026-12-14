@@ -360,7 +360,7 @@ private fun DrawScope.drawMap(
     }
     line(Palette.divider, 1.5f, 0.0, d / 2, w, d / 2, floatArrayOf(8f, 8f))
 
-    c.field?.let { drawField(it, plan, scale) }
+    c.field?.let { field -> drawField(field, { x, y -> p(x, y) }, scale) }
 
     for (area in c.areas) {
         if (area.widthFt != null && area.heightFt != null) {
@@ -423,14 +423,15 @@ private fun DrawScope.drawMap(
     }
 }
 
-private fun DrawScope.drawField(field: ShopMapConfig.Field, plan: FloorPlan, scale: Float) {
+/** The FRC field; [p] places a floor point (ft) in pixels, so it draws on any map at any turn. */
+internal fun DrawScope.drawField(field: ShopMapConfig.Field, p: (Double, Double) -> Offset, scale: Float) {
     val shapes = RebuiltField.shapes(field)
-    fun p(x: Double, y: Double): Offset = plan.pt(x, y).let { Offset(it.x.toFloat() * scale, it.y.toFloat() * scale) }
     fun allianceColor(a: RebuiltField.Alliance?) = if (a == RebuiltField.Alliance.Red) Palette.red else Palette.blue
     for (r in shapes.rects) {
-        val b = plan.rect(r.x1, r.x2, r.y1, r.y2)
-        val topLeft = Offset(b.x.toFloat() * scale, b.y.toFloat() * scale)
-        val size = Size(b.width.toFloat() * scale, b.height.toFloat() * scale)
+        val a = p(r.x1, r.y1)
+        val b = p(r.x2, r.y2)
+        val topLeft = Offset(minOf(a.x, b.x), minOf(a.y, b.y))
+        val size = Size(kotlin.math.abs(b.x - a.x), kotlin.math.abs(b.y - a.y))
         val stroke = { w: Float -> Stroke(w * scale) }
         val ac = allianceColor(r.alliance)
         when (r.kind) {

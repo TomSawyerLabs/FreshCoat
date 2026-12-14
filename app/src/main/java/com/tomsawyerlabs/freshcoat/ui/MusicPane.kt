@@ -19,11 +19,15 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,6 +39,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,11 +56,13 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import kotlin.math.roundToInt
 
 /** Whether the player has something to show: playing or paused, not idle or off. */
 fun musicActive(state: EntityState?): Boolean =
@@ -62,29 +70,76 @@ fun musicActive(state: EntityState?): Boolean =
 
 fun musicPlaying(state: EntityState?): Boolean = state?.state == "playing"
 
-/** What's playing, with previous / play-pause / next. */
+/**
+ * What's playing, with previous / play-pause / next and the volume. In a
+ * narrow column the buttons go under the title.
+ */
 @Composable
 fun NowPlaying(config: MusicConfig, state: EntityState, ha: HomeAssistant, http: OkHttpClient, modifier: Modifier = Modifier) {
     fun attr(name: String) = state.attributes[name]?.jsonPrimitive?.contentOrNull
     val art by rememberRemoteImage(http, attr("entity_picture")?.let { resolve(ha.baseUrl, it) }, maxPx = 256)
     val playing = musicPlaying(state)
     val action = rememberAction<Unit>(ha, "Music", null)
-    fun call(service: String) = action.run(Unit, "media_player", service, buildJsonObject { put("entity_id", JsonPrimitive(config.player)) })
+    fun call(service: String, vararg extra: Pair<String, JsonPrimitive>) = action.run(
+        Unit,
+        "media_player",
+        service,
+        buildJsonObject {
+            put("entity_id", JsonPrimitive(config.player))
+            for ((k, v) in extra) put(k, v)
+        },
+    )
+    val volume = state.attributes["volume_level"]?.jsonPrimitive?.floatOrNull
 
     Panel(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)).background(Palette.surfaceHigh)) {
-                art?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val narrow = maxWidth < 420.dp
+            val buttons: @Composable () -> Unit = {
+                MediaButton(Glyph.Previous, "Previous track") { call("media_previous_track") }
+                MediaButton(if (playing) Glyph.Pause else Glyph.Play, if (playing) "Pause" else "Play", big = true) { call("media_play_pause") }
+                MediaButton(Glyph.Next, "Next track") { call("media_next_track") }
             }
-            Column(Modifier.weight(1f)) {
-                Text(attr("media_title") ?: "—", fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(attr("media_artist") ?: "", fontSize = 14.sp, color = Palette.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box(Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)).background(Palette.surfaceHigh)) {
+                        art?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(attr("media_title") ?: "—", fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(attr("media_artist") ?: "", fontSize = 14.sp, color = Palette.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (!narrow) buttons()
+                }
+                if (narrow) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                        buttons()
+                    }
+                }
+                if (volume != null) {
+                    VolumeSlider(volume) { call("volume_set", "volume_level" to JsonPrimitive(it)) }
+                }
             }
-            MediaButton(Glyph.Previous, "Previous track") { call("media_previous_track") }
-            MediaButton(if (playing) Glyph.Pause else Glyph.Play, if (playing) "Pause" else "Play", big = true) { call("media_play_pause") }
-            MediaButton(Glyph.Next, "Next track") { call("media_next_track") }
         }
         action.error?.let { Text(it, color = Palette.error, fontSize = 13.sp) }
+    }
+}
+
+/** The player's volume; a drag sends one `volume_set` when it ends. */
+@Composable
+private fun VolumeSlider(level: Float, onSet: (Float) -> Unit) {
+    val state = rememberSliderState(value = level)
+    // Follow the player, except under a finger.
+    LaunchedEffect(level) { if (!state.isDragging) state.value = level }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Vol", fontSize = 13.sp, color = Palette.textDim)
+        Slider(
+            state = state,
+            onValueChange = { state.value = it },
+            onValueChangeFinished = { onSet(state.value) },
+            colors = SliderDefaults.colors(thumbColor = Palette.primary, activeTrackColor = Palette.primary, inactiveTrackColor = Palette.surfaceHigh),
+            modifier = Modifier.weight(1f).semantics { contentDescription = "Volume" },
+        )
+        Text("${(state.value * 100).roundToInt()}", fontSize = 13.sp, color = Palette.textDim)
     }
 }
 
