@@ -9,8 +9,9 @@ import kotlinx.serialization.json.JsonObject
 /**
  * Everything site-specific, read from Home Assistant after login: the
  * `freshcoat` key of the dashboard [DASHBOARD]'s raw config. Nothing here is
- * in the app's (public) source. Every field is required; a missing or wrong
- * one stops the app with a message naming it rather than guessing.
+ * in the app's (public) source. Every field is required except the optional
+ * panels (cameras, weather, calendar, music); a missing or wrong one stops the
+ * app with a message naming it rather than guessing.
  */
 @Serializable
 data class SiteConfig(
@@ -27,6 +28,13 @@ data class SiteConfig(
     /** The HVAC modes offered on every thermostat, in order. */
     @SerialName("hvac_modes") val hvacModes: List<String>,
     @SerialName("shop_map") val shopMap: ShopMapConfig,
+    // The panels below are optional: a site without one leaves its key out
+    // and the main screen doesn't show it.
+    /** Live views, shown one at a time; tap to switch. */
+    val cameras: List<CameraConfig> = emptyList(),
+    val weather: WeatherConfig? = null,
+    val calendar: CalendarConfig? = null,
+    val music: MusicConfig? = null,
 ) {
     /** Every entity the screens read, for the state subscription. */
     fun entityIds(): Set<String> = buildSet {
@@ -38,6 +46,9 @@ data class SiteConfig(
         add(lockup.backDoor)
         thermostats.forEach { add(it.entity) }
         shopMap.columns.forEach { addAll(it.north); addAll(it.south) }
+        weather?.let { add(it.entity) }
+        calendar?.let { add(it.entity) }
+        music?.let { add(it.player) }
     }
 
     fun validate(): SiteConfig {
@@ -67,6 +78,25 @@ data class SiteConfig(
         }
         require(hvacModes.isNotEmpty()) { "hvac_modes must list at least one mode" }
         shopMap.validate()
+        cameras.forEachIndexed { i, c ->
+            require(c.name.isNotBlank()) { "cameras[$i].name must not be empty" }
+            require(c.rtspUrl.startsWith("rtsp://")) { "cameras[$i].rtsp_url must be an rtsp:// URL" }
+        }
+        weather?.let {
+            requireEntityId("weather.entity", it.entity)
+            require(it.entity.startsWith("weather.")) { "weather.entity must be a weather.* entity" }
+            require(it.forecastDays in 1..14) { "weather.forecast_days must be 1–14" }
+        }
+        calendar?.let {
+            requireEntityId("calendar.entity", it.entity)
+            require(it.entity.startsWith("calendar.")) { "calendar.entity must be a calendar.* entity" }
+            require(it.days in 1..31) { "calendar.days must be 1–31" }
+        }
+        music?.let {
+            requireEntityId("music.player", it.player)
+            require(it.player.startsWith("media_player.")) { "music.player must be a media_player.* entity" }
+            it.lyricsPath?.let { p -> require(p.startsWith("/")) { "music.lyrics_path must start with /" } }
+        }
         return this
     }
 
@@ -157,6 +187,37 @@ data class LockupConfig(
 
 @Serializable
 data class ThermostatConfig(val entity: String, val name: String)
+
+@Serializable
+data class CameraConfig(
+    val name: String,
+    /** Played straight from the stream server (RTSP over TCP), so it must be reachable from the tablet. */
+    @SerialName("rtsp_url") val rtspUrl: String,
+)
+
+@Serializable
+data class WeatherConfig(
+    val entity: String,
+    @SerialName("forecast_days") val forecastDays: Int,
+)
+
+@Serializable
+data class CalendarConfig(
+    val entity: String,
+    val title: String,
+    /** How many days ahead to list, starting today. */
+    val days: Int,
+)
+
+@Serializable
+data class MusicConfig(
+    val player: String,
+    /**
+     * Synced lyrics JSON on the HA host (the `synced_lyrics` AppDaemon app's
+     * `/local/lyrics_data.json`), or absent for no lyrics.
+     */
+    @SerialName("lyrics_path") val lyricsPath: String? = null,
+)
 
 internal fun requireEntityId(field: String, value: String) {
     require(ENTITY_ID.matches(value)) { "$field: '$value' is not an entity_id" }

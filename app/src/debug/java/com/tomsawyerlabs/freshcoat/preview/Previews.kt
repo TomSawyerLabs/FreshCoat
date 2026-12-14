@@ -2,6 +2,7 @@ package com.tomsawyerlabs.freshcoat.preview
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import com.tomsawyerlabs.freshcoat.config.CameraConfig
 import com.tomsawyerlabs.freshcoat.config.SiteConfig
 import com.tomsawyerlabs.freshcoat.ha.ConnectionState
 import com.tomsawyerlabs.freshcoat.ha.EntityState
@@ -16,6 +17,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import java.time.LocalDate
 
 // Debug-only previews (`android preview render`, or the IDE), with a made-up
 // site: the real config lives only in Home Assistant.
@@ -25,6 +29,15 @@ private class FakeHomeAssistant(states: Map<String, EntityState>) : HomeAssistan
     override val states: StateFlow<Map<String, EntityState>> = MutableStateFlow(states)
     override fun watch(entityIds: Set<String>) = Unit
     override suspend fun callService(domain: String, service: String, data: JsonObject) = Unit
+    override suspend fun fetchFromService(domain: String, service: String, entityId: String, data: JsonObject): JsonObject =
+        Json.parseToJsonElement(
+            when (service) {
+                "get_forecasts" -> FORECAST
+                "get_events" -> EVENTS
+                else -> error("previews have no $service")
+            },
+        ).jsonObject
+    override val baseUrl = "https://ha.example.com/".toHttpUrl()
     override suspend fun lovelaceConfig(urlPath: String): JsonObject = error("previews have no dashboards")
     override suspend fun currentUser() = HaUser("preview", "Wall Tablet", isAdmin = false)
 }
@@ -50,6 +63,10 @@ private val config: SiteConfig = run {
         "gate": {"state": "sensor.gate", "countdown": "sensor.gate_countdown", "open_script": "script.open_gate", "cancel_timer": "timer.gate"},
         "bathroom": {"timer": "timer.bath", "countdown": "sensor.bath_countdown", "unlock_script": "script.unlock_bath"},
         "lockup": {"script": "script.lockup", "back_door": "binary_sensor.back_door"},
+        "cameras": [{"name": "Front Door", "rtsp_url": "rtsp://cams.example:8554/door"}, {"name": "Lobby", "rtsp_url": "rtsp://cams.example:8554/lobby"}],
+        "weather": {"entity": "weather.home", "forecast_days": 6},
+        "calendar": {"entity": "calendar.field", "title": "Field Reservations", "days": 7},
+        "music": {"player": "media_player.speaker"},
         "thermostats": [
           {"entity": "climate.nw", "name": "North West"}, {"entity": "climate.ne", "name": "North East"},
           {"entity": "climate.sw", "name": "South West"}, {"entity": "climate.se", "name": "South East"}
@@ -107,6 +124,9 @@ private val states: Map<String, EntityState> = buildMap {
         climate("climate.ne", "cool", 74.5, 72.0),
         climate("climate.sw", "off", 61.0, 65.0),
         climate("climate.se", "heat_cool", 70.0, 70.0),
+        state("weather.home", "partlycloudy", "temperature" to 58, "temperature_unit" to "°F", "humidity" to 71),
+        state("calendar.field", "off"),
+        state("media_player.speaker", "playing", "media_title" to "A Fairly Long Song Title", "media_artist" to "Some Band"),
     ).forEach { (k, v) -> put(k, v) }
 }
 
@@ -114,11 +134,11 @@ private val ha = FakeHomeAssistant(states)
 
 @Preview(name = "Main, landscape", widthDp = 1280, heightDp = 800)
 @Composable
-fun MainLandscapePreview() = FreshCoatTheme { MainScreen(config, states, ha, onOpenLights = {}) }
+fun MainLandscapePreview() = FreshCoatTheme { MainScreen(config, states, ha, OkHttpClient(), onOpenLights = {}) }
 
 @Preview(name = "Main, portrait", widthDp = 800, heightDp = 1280)
 @Composable
-fun MainPortraitPreview() = FreshCoatTheme { MainScreen(config, states, ha, onOpenLights = {}) }
+fun MainPortraitPreview() = FreshCoatTheme { MainScreen(config, states, ha, OkHttpClient(), onOpenLights = {}) }
 
 @Preview(name = "Map, landscape", widthDp = 1280, heightDp = 800)
 @Composable
@@ -127,3 +147,24 @@ fun MapLandscapePreview() = FreshCoatTheme { ShopMap(config.shopMap, states, ha,
 @Preview(name = "Map, portrait", widthDp = 800, heightDp = 1280)
 @Composable
 fun MapPortraitPreview() = FreshCoatTheme { ShopMap(config.shopMap, states, ha, showMarker = true) }
+
+private val today: LocalDate = LocalDate.now()
+
+private val FORECAST = """{"forecast": [${(0..6).joinToString(",") { i ->
+    val c = listOf("sunny", "partlycloudy", "rainy", "cloudy", "pouring", "sunny", "fog")[i]
+    """{"datetime": "${today.plusDays(i.toLong())}T20:00:00+00:00", "condition": "$c", "temperature": ${60 + i}, "templow": ${44 + i}, "precipitation_probability": ${i * 15}}"""
+}}]}"""
+
+private val EVENTS = """{"events": [
+  {"start": "${today}T09:00:00-08:00", "end": "${today}T11:00:00-08:00", "summary": "Team 1234 practice"},
+  {"start": "${today}T18:00:00-08:00", "end": "${today}T21:00:00-08:00", "summary": "Team 5678 practice", "location": "Full field"},
+  {"start": "${today.plusDays(2)}", "end": "${today.plusDays(3)}", "summary": "Field reset"},
+  {"start": "${today.plusDays(4)}T10:00:00-08:00", "end": "${today.plusDays(4)}T12:00:00-08:00", "summary": "Scrimmage"}
+]}"""
+
+/** For [PreviewActivity]: the landscape main screen, its cameras optionally pointed at a real stream. */
+@Composable
+fun MainOnDevice(rtspUrl: String?) = FreshCoatTheme {
+    val site = if (rtspUrl == null) config else config.copy(cameras = listOf(CameraConfig("Camera", rtspUrl), CameraConfig("Second", rtspUrl)))
+    MainScreen(site, states, ha, OkHttpClient(), onOpenLights = {})
+}

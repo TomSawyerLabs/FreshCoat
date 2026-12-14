@@ -49,6 +49,33 @@ class SiteConfigTest {
         assertThrows(ConfigException::class.java) { parse(good.replace(PinFixture.HASH, "1234")) }
     }
 
+    private val panels = """
+        "cameras": [{"name": "Door", "rtsp_url": "rtsp://cams.example:8554/door"}],
+        "weather": {"entity": "weather.home", "forecast_days": 5},
+        "calendar": {"entity": "calendar.field", "title": "Field", "days": 7},
+        "music": {"player": "media_player.speaker", "lyrics_path": "/local/lyrics.json"},
+        "idle_return_seconds": 30,
+    """.trimIndent()
+
+    @Test
+    fun `the panels are optional, and watched when present`() {
+        val none = parse(good)
+        assertTrue(none.cameras.isEmpty())
+        assertEquals(null, none.weather)
+        val all = parse(good.replace("\"idle_return_seconds\": 30,", panels))
+        assertEquals("rtsp://cams.example:8554/door", all.cameras.single().rtspUrl)
+        assertTrue(setOf("weather.home", "calendar.field", "media_player.speaker").all { it in all.entityIds() })
+    }
+
+    @Test
+    fun `panel checks`() {
+        val all = good.replace("\"idle_return_seconds\": 30,", panels)
+        assertThrows(ConfigException::class.java) { parse(all.replace("rtsp://cams", "http://cams")) }
+        assertThrows(ConfigException::class.java) { parse(all.replace("weather.home", "sensor.home")) }
+        assertThrows(ConfigException::class.java) { parse(all.replace("\"days\": 7", "\"days\": 0")) }
+        assertThrows(ConfigException::class.java) { parse(all.replace("\"/local/lyrics.json\"", "\"local/lyrics.json\"")) }
+    }
+
     @Test
     fun `no freshcoat key`() {
         assertThrows(ConfigException::class.java) { parse("""{"views": []}""") }

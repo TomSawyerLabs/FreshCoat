@@ -92,6 +92,24 @@ class WebSocketHomeAssistant(
         )
     }
 
+    override val baseUrl: HttpUrl get() = base
+
+    override suspend fun fetchFromService(domain: String, service: String, entityId: String, data: JsonObject): JsonObject {
+        if (_connection.value != ConnectionState.Connected) throw NotConnectedException()
+        val result = send(
+            buildJsonObject {
+                put("type", JsonPrimitive("call_service"))
+                put("domain", JsonPrimitive(domain))
+                put("service", JsonPrimitive(service))
+                put("service_data", data)
+                put("target", buildJsonObject { put("entity_id", JsonPrimitive(entityId)) })
+                put("return_response", JsonPrimitive(true))
+            },
+        )?.jsonObject ?: throw HaException("$domain.$service returned nothing")
+        return result["response"]?.jsonObject?.get(entityId)?.jsonObject
+            ?: throw HaException("$domain.$service returned no data for $entityId")
+    }
+
     override suspend fun lovelaceConfig(urlPath: String): JsonObject {
         awaitConnected()
         val result = send(

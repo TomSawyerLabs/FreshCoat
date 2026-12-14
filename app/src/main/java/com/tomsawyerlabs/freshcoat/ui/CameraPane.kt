@@ -1,0 +1,187 @@
+package com.tomsawyerlabs.freshcoat.ui
+
+import android.util.Log
+import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.rtsp.RtspMediaSource
+import androidx.media3.ui.compose.PlayerSurface
+import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
+import androidx.media3.ui.compose.modifiers.resizeWithContentScale
+import androidx.media3.ui.compose.state.rememberPresentationState
+import com.tomsawyerlabs.freshcoat.config.CameraConfig
+import kotlinx.coroutines.delay
+
+/**
+ * The live cameras, one at a time: tap to show the next. Plays RTSP straight
+ * from the stream server with the hardware decoder, muted, with a small
+ * buffer so it stays close to live. It stops while the app isn't showing and
+ * reconnects by itself after an error.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun CameraPane(cameras: List<CameraConfig>, modifier: Modifier = Modifier) {
+    if (LocalInspectionMode.current) {
+        // Previews have no player: show where the video goes.
+        Box(modifier.clip(RoundedCornerShape(16.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
+            Text("${cameras.first().name} (live video)", color = Palette.textDim)
+        }
+        return
+    }
+    var index by remember { mutableIntStateOf(0) }
+    val camera = cameras[index.coerceIn(cameras.indices)]
+    val context = LocalContext.current
+    val player = remember {
+        ExoPlayer.Builder(context)
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(LIVE_BUFFER_MS, 2 * LIVE_BUFFER_MS, LIVE_START_MS, LIVE_START_MS)
+                    .build(),
+            )
+            .build()
+            .apply {
+                volume = 0f
+                playWhenReady = true
+            }
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableIntStateOf(0) }
+
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlayerError(e: PlaybackException) {
+                Log.w(TAG, "camera stream failed", e)
+                error = e.errorCodeName
+            }
+
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY) error = null
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+
+    // A new camera, or a retry after an error, starts the stream afresh.
+    LaunchedEffect(camera.rtspUrl, attempt) {
+        player.setMediaSource(
+            RtspMediaSource.Factory().setForceUseRtpTcp(true).createMediaSource(MediaItem.fromUri(camera.rtspUrl)),
+        )
+        player.prepare()
+    }
+    LaunchedEffect(error) {
+        if (error == null) return@LaunchedEffect
+        delay(RETRY_MS)
+        attempt++
+    }
+
+    // Only stream while the app is in front.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, player) {
+        var stopped = false
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> if (stopped) {
+                    stopped = false
+                    attempt++
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    stopped = true
+                    player.stop()
+                }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+
+    val shape = RoundedCornerShape(16.dp)
+    val presentation = rememberPresentationState(player)
+    Box(
+        modifier
+            .clip(shape)
+            .background(Color.Black)
+            .border(1.dp, Palette.divider, shape)
+            .clickable(enabled = cameras.size > 1, onClickLabel = "Next camera") {
+                index = (index + 1) % cameras.size
+                error = null
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        PlayerSurface(
+            player = player,
+            surfaceType = SURFACE_TYPE_SURFACE_VIEW,
+            modifier = Modifier.resizeWithContentScale(ContentScale.Fit, presentation.videoSizeDp),
+        )
+        if (presentation.coverSurface || error != null) {
+            Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                Text(
+                    if (error != null) "${camera.name}: can't reach the camera, retrying… ($error)" else "Connecting to ${camera.name}…",
+                    color = Palette.textDim,
+                    fontSize = 15.sp,
+                    modifier = Modifier.padding(16.dp),
+                )
+            }
+        }
+        Row(
+            Modifier.align(Alignment.BottomStart).padding(10.dp)
+                .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(camera.name, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            if (cameras.size > 1) {
+                cameras.indices.forEach { i ->
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (i == index) Palette.text else Palette.textDim.copy(alpha = 0.4f)))
+                }
+            }
+        }
+    }
+}
+
+private const val TAG = "FreshCoat/Camera"
+private const val LIVE_BUFFER_MS = 1_000
+private const val LIVE_START_MS = 250
+private const val RETRY_MS = 5_000L

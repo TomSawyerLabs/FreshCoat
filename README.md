@@ -5,7 +5,9 @@ the HA Companion app and a Lovelace dashboard with a native Android app
 (Kotlin + Jetpack Compose) that talks to HA's WebSocket API directly, and
 locks the tablet down as a kiosk.
 
-- **Main screen:** Gate, Bathroom, Lockup and All Lights, plus the thermostats.
+- **Main screen:** Gate, Bathroom, Lockup and All Lights; the live cameras;
+  the weather and forecast; a calendar, or what's playing with synced
+  lyrics; and the thermostats.
 - **Shop map:** a to-scale map of the shop's light Ts, every channel drawn
   live, with a toggle on each T's bar and Off / Half / On along each stem.
 - **Kiosk:** as Device Owner it's the home screen, starts on boot, pins
@@ -26,8 +28,31 @@ config of a dashboard whose URL is `freshcoat-config`, under a `freshcoat` key.
 Its shape is [`SiteConfig`](app/src/main/java/com/tomsawyerlabs/freshcoat/config/SiteConfig.kt)
 and [`ShopMapConfig`](app/src/main/java/com/tomsawyerlabs/freshcoat/config/ShopMapConfig.kt);
 [the test fixture](app/src/test/java/com/tomsawyerlabs/freshcoat/Fixtures.kt)
-is a complete made-up example. Every key is required, unknown keys are
-errors, and a bad config stops the app with a message naming the key.
+is a complete made-up example. Every key is required except the optional
+panels below, unknown keys are errors, and a bad config stops the app with a
+message naming the key.
+
+The optional panels (leave a key out and that panel isn't shown):
+
+```json
+"cameras": [{"name": "Front Door", "rtsp_url": "rtsp://cams.example:8554/door"}],
+"weather": {"entity": "weather.home", "forecast_days": 6},
+"calendar": {"entity": "calendar.events", "title": "Reservations", "days": 7},
+"music": {"player": "media_player.speaker", "lyrics_path": "/local/lyrics_data.json"}
+```
+
+- `cameras` play RTSP (over TCP) straight from the stream server, so it has
+  to be reachable from the tablet. One shows at a time; tap for the next.
+- `weather` and `calendar` are read with `weather.get_forecasts` and
+  `calendar.get_events`.
+- `music` shows the player while it isn't idle. `lyrics_path` is optional:
+  the JSON the [synced lyrics](https://community.home-assistant.io/t/universal-synced-lyrics-for-dashboards-appdaemon-lrclib/1000697)
+  AppDaemon app writes under HA's `www/`; while the player plays, its lyrics
+  take the calendar's place.
+
+A tablet only ignores a key it doesn't know if it's an older build, so add a
+new key to the config after the tablets have updated to a build that reads
+it.
 
 To make it in HA: Settings → Dashboards → Add dashboard (URL `freshcoat-config`,
 not in the sidebar, not admin-only, since the tablets' users aren't admins),
@@ -120,4 +145,10 @@ outside GitHub.
 - `map/` — the shop map: geometry (`FloorPlan`), the FRC field, and drawing.
 - `kiosk/` — Device Owner policy, the admin PIN.
 - `update/` — self-update.
+- `weather/`, `calendar/`, `music/` — reading the forecast, events and synced lyrics.
 - `ui/` — the screens.
+
+Debug builds also have `.preview.PreviewActivity`: the main screen with
+made-up data, for checking layouts on an emulator, with its cameras
+optionally on a real stream:
+`adb shell am start -n com.tomsawyerlabs.freshcoat/.preview.PreviewActivity --es rtsp_url rtsp://…`

@@ -2,6 +2,7 @@ package com.tomsawyerlabs.freshcoat.ha
 
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonObject
+import okhttp3.HttpUrl
 
 /**
  * The app's one view of Home Assistant. Screens read [states] and call
@@ -23,6 +24,16 @@ interface HomeAssistant {
      * connection, so a tap never waits on a reconnect.
      */
     suspend fun callService(domain: String, service: String, data: JsonObject)
+
+    /**
+     * Calls a service that returns data (`return_response`), such as
+     * `calendar.get_events`, on [entityId], and returns that entity's part
+     * of the response. Throws like [callService].
+     */
+    suspend fun fetchFromService(domain: String, service: String, entityId: String, data: JsonObject): JsonObject
+
+    /** Where HA is, for the plain-HTTP things it serves (`/local/…`, media art). */
+    val baseUrl: HttpUrl
 
     /** A dashboard's raw config (`lovelace/config`). Waits for a connection. */
     suspend fun lovelaceConfig(urlPath: String): JsonObject

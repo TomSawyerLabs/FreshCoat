@@ -11,8 +11,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -31,51 +35,98 @@ import com.tomsawyerlabs.freshcoat.lights.ZoneState
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import okhttp3.OkHttpClient
 
-/** The door's main screen: the four big buttons, and the thermostats. */
+/**
+ * The door's main screen: the four big buttons, the cameras, the weather,
+ * the calendar or what's playing, and the thermostats. Landscape is three
+ * columns; portrait stacks them and scrolls. Panels the config leaves out
+ * aren't shown.
+ */
 @Composable
 fun MainScreen(
     config: SiteConfig,
     states: Map<String, EntityState>,
     ha: HomeAssistant,
+    http: OkHttpClient,
     onOpenLights: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(modifier.fillMaxSize().padding(12.dp)) {
-        val landscape = maxWidth > maxHeight
-        val tiles: @Composable (Modifier) -> Unit = { m ->
-            Column(m, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    GateTile(config, states, ha, Modifier.weight(1f).fillMaxHeight())
-                    BathroomTile(config, states, ha, Modifier.weight(1f).fillMaxHeight())
-                }
-                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AllLightsTile(config, states, onOpenLights, Modifier.weight(1f).fillMaxHeight())
-                    LockupTile(config, states, ha, Modifier.weight(1f).fillMaxHeight())
+    val gap = 12.dp
+    val music = config.music
+    val musicState = music?.let { states[it.player] }
+    val tiles: @Composable (Modifier) -> Unit = { m ->
+        Column(m, verticalArrangement = Arrangement.spacedBy(gap)) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                GateTile(config, states, ha, Modifier.weight(1f).fillMaxHeight())
+                BathroomTile(config, states, ha, Modifier.weight(1f).fillMaxHeight())
+            }
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                AllLightsTile(config, states, onOpenLights, Modifier.weight(1f).fillMaxHeight())
+                LockupTile(config, states, ha, Modifier.weight(1f).fillMaxHeight())
+            }
+        }
+    }
+    val thermostats: @Composable (Modifier, Int) -> Unit = { m, perRow ->
+        Column(m, verticalArrangement = Arrangement.spacedBy(gap)) {
+            config.thermostats.chunked(perRow).forEach { row ->
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    row.forEach { t ->
+                        Thermostat(t, config.hvacModes, states[t.entity], ha, Modifier.weight(1f).fillMaxHeight())
+                    }
+                    repeat(perRow - row.size) { Box(Modifier.weight(1f)) }
                 }
             }
         }
-        val thermostats: @Composable (Modifier) -> Unit = { m ->
-            Column(m, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                config.thermostats.chunked(2).forEach { row ->
-                    Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        row.forEach { t ->
-                            Thermostat(t, config.hvacModes, states[t.entity], ha, Modifier.weight(1f).fillMaxHeight())
-                        }
-                        if (row.size == 1) Box(Modifier.weight(1f))
+    }
+    val cameras: @Composable (Modifier) -> Unit = { m ->
+        if (config.cameras.isNotEmpty()) CameraPane(config.cameras, m.aspectRatio(16f / 9f))
+    }
+    val weather: @Composable (Modifier) -> Unit = { m ->
+        config.weather?.let { WeatherPane(it, states[it.entity], ha, m) }
+    }
+    // While music plays, its lyrics take the calendar's place, as on the old dashboard.
+    val playingWithLyrics = music?.lyricsPath != null && musicPlaying(musicState)
+    val agenda: @Composable (Modifier) -> Unit = { m ->
+        Column(m, verticalArrangement = Arrangement.spacedBy(gap)) {
+            if (music != null && musicState != null && musicActive(musicState)) {
+                NowPlaying(music, musicState, ha, http, Modifier.fillMaxWidth())
+            }
+            if (music != null && playingWithLyrics) {
+                LyricsPane(music, ha, http, Modifier.weight(1f).fillMaxWidth())
+            } else {
+                config.calendar?.let { CalendarPane(it, states[it.entity], ha, Modifier.weight(1f).fillMaxWidth()) }
+            }
+        }
+    }
+    val hasMiddle = config.weather != null || config.calendar != null || music != null
+
+    BoxWithConstraints(modifier.fillMaxSize().padding(gap)) {
+        if (maxWidth > maxHeight) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                    tiles(Modifier.weight(1f).fillMaxWidth())
+                    cameras(Modifier.fillMaxWidth())
+                }
+                if (hasMiddle) {
+                    Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                        weather(Modifier.fillMaxWidth())
+                        agenda(Modifier.weight(1f).fillMaxWidth())
                     }
                 }
-            }
-        }
-        if (landscape) {
-            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                tiles(Modifier.weight(1f).fillMaxHeight())
-                thermostats(Modifier.weight(1f).fillMaxHeight())
+                thermostats(Modifier.weight(1f).fillMaxHeight(), if (hasMiddle) 1 else 2)
             }
         } else {
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                tiles(Modifier.weight(1f).fillMaxWidth())
-                thermostats(Modifier.weight(1f).fillMaxWidth())
+            val h = maxHeight
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(gap),
+            ) {
+                tiles(Modifier.height(h * 0.4f).fillMaxWidth())
+                cameras(Modifier.fillMaxWidth())
+                weather(Modifier.fillMaxWidth())
+                if (config.calendar != null || music != null) agenda(Modifier.height(h * 0.45f).fillMaxWidth())
+                thermostats(Modifier.height(h * 0.5f).fillMaxWidth(), 2)
             }
         }
     }

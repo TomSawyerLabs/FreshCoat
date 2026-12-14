@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Debug builds only: the made-up main screen, for checking layouts and a real camera stream. -->
+        <activity
+            android:name=".preview.PreviewActivity"
+            android:exported="true" />
+    </application>
+</manifest>

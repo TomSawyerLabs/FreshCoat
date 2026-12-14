@@ -106,6 +106,9 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.serialization.json)
     implementation(libs.coroutines.android)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.exoplayer.rtsp)
+    implementation(libs.media3.ui.compose)
     debugImplementation(libs.compose.ui.tooling)
 
     testImplementation(libs.junit)
