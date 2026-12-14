@@ -7,10 +7,15 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -44,6 +49,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.ui.compose.PlayerSurface
 import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
+import androidx.media3.ui.compose.SURFACE_TYPE_TEXTURE_VIEW
 import androidx.media3.ui.compose.modifiers.resizeWithContentScale
 import androidx.media3.ui.compose.state.rememberPresentationState
 import com.tomsawyerlabs.freshcoat.config.CameraConfig
@@ -57,10 +63,10 @@ import kotlinx.coroutines.delay
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun CameraPane(cameras: List<CameraConfig>, modifier: Modifier = Modifier) {
+fun CameraPane(cameras: List<CameraConfig>, aspect: Float, modifier: Modifier = Modifier) {
     if (LocalInspectionMode.current) {
         // Previews have no player: show where the video goes.
-        Box(modifier.clip(RoundedCornerShape(16.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
+        Box(modifier.aspectRatio(cameras.first().crop?.ratio ?: aspect).clip(RoundedCornerShape(16.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
             Text("${cameras.first().name} (live video)", color = OnVideoDim)
         }
         return
@@ -138,8 +144,10 @@ fun CameraPane(cameras: List<CameraConfig>, modifier: Modifier = Modifier) {
 
     val shape = RoundedCornerShape(16.dp)
     val presentation = rememberPresentationState(player)
-    Box(
+    val crop = camera.crop
+    BoxWithConstraints(
         modifier
+            .aspectRatio(crop?.ratio ?: aspect)
             .clip(shape)
             .background(Color.Black)
             .border(1.dp, Palette.divider, shape)
@@ -149,11 +157,30 @@ fun CameraPane(cameras: List<CameraConfig>, modifier: Modifier = Modifier) {
             },
         contentAlignment = Alignment.Center,
     ) {
-        PlayerSurface(
-            player = player,
-            surfaceType = SURFACE_TYPE_SURFACE_VIEW,
-            modifier = Modifier.resizeWithContentScale(ContentScale.Fit, presentation.videoSizeDp),
-        )
+        val video = presentation.videoSizeDp
+        if (crop == null) {
+            PlayerSurface(
+                player = player,
+                surfaceType = SURFACE_TYPE_SURFACE_VIEW,
+                modifier = Modifier.resizeWithContentScale(ContentScale.Fit, video),
+            )
+        } else if (video != null && video.width > 0f && video.height > 0f) {
+            // The picture fills the pane and overflows it; the overflow is
+            // clipped, so this is a TextureView (a SurfaceView ignores clips).
+            val band = cropBand(video.width, video.height, maxWidth.value, maxHeight.value, crop.focusY)
+            PlayerSurface(
+                player = player,
+                surfaceType = SURFACE_TYPE_TEXTURE_VIEW,
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .wrapContentSize(Alignment.TopStart, unbounded = true)
+                    .offset(x = (-band.left).dp, y = (-band.top).dp)
+                    .requiredSize(band.width.dp, band.height.dp),
+            )
+        } else {
+            // No size yet: lay the surface out so the first frame arrives.
+            PlayerSurface(player = player, surfaceType = SURFACE_TYPE_TEXTURE_VIEW, modifier = Modifier.size(1.dp))
+        }
         if (presentation.coverSurface || error != null) {
             Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                 Text(
@@ -180,6 +207,22 @@ fun CameraPane(cameras: List<CameraConfig>, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/**
+ * Where a [videoW] × [videoH] picture, scaled to fill a [paneW] × [paneH] pane,
+ * goes relative to the pane: its size, and how far its top-left sits above and
+ * left of the pane's. The cut is split evenly across; down, it keeps the point
+ * [focusY] of the way down the picture centred, as far as the picture allows.
+ */
+internal fun cropBand(videoW: Float, videoH: Float, paneW: Float, paneH: Float, focusY: Double): CropBand {
+    val scale = maxOf(paneW / videoW, paneH / videoH)
+    val w = videoW * scale
+    val h = videoH * scale
+    val top = (focusY.toFloat() * h - paneH / 2).coerceIn(0f, h - paneH)
+    return CropBand(left = (w - paneW) / 2, top = top, width = w, height = h)
+}
+
+internal data class CropBand(val left: Float, val top: Float, val width: Float, val height: Float)
 
 /** Text over the video, which is black or dark in either theme. */
 private val OnVideo = Color.White

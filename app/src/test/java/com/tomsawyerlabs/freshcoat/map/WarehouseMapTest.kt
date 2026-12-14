@@ -131,4 +131,38 @@ class WarehouseMapTest {
         assertEquals(listOf(Level.On, Level.Half, Level.Off), scene(90).allLights!!.buttons.map { it.first })
         assertEquals(listOf(Level.Off, Level.Half, Level.On), scene(0).allLights!!.buttons.map { it.first })
     }
+
+    @Test
+    fun `a climate chip beside the map grows into its free stretch of wall`() {
+        // Turned 90, north is the left edge. NW at x 15 gets from the view's
+        // end (west margin 2 ft, less 0.6) up to all_lights at 40 (less 1),
+        // capped at 36 ft, kept as near x 15 as the cap allows.
+        val turned = scene(90)
+        val span = turned.climateSpan(turned.config.climate.single())
+        assertEquals(-1.4, span.start, 1e-9)
+        assertEquals(34.6, span.endInclusive, 1e-9)
+        assertTrue(turned.climates.single().tall)
+        // Above or below the map it keeps its compact size.
+        val flat = scene(0)
+        val compact = flat.climateSpan(flat.config.climate.single())
+        assertEquals(9.0, compact.start, 1e-9)
+        assertEquals(21.0, compact.endInclusive, 1e-9)
+        assertTrue(!flat.climates.single().tall)
+    }
+
+    @Test
+    fun `a tall climate chip's buttons are inside it and tappable`() {
+        val sc = scene(90)
+        val cl = sc.climates.single()
+        val whole = cl.chip.whole
+        for (b in listOfNotNull(cl.minus, cl.plus, cl.follow)) {
+            assertTrue(b.left >= whole.left && b.right <= whole.right && b.top >= whole.top && b.bottom <= whole.bottom)
+        }
+        val mid = { b: WarehouseGeometry.Box -> (b.left + b.right) / 2 to (b.top + b.bottom) / 2 }
+        val (mx, my) = mid(cl.minus)
+        assertEquals(Action.Step("climate.nw", "NW", -1, false), sc.hitAt(mx, my))
+        val (px, py) = mid(cl.plus)
+        assertEquals(Action.Step("climate.nw", "NW", 1, false), sc.hitAt(px, py))
+        assertTrue(cl.minus.bottom < cl.follow!!.top)
+    }
 }

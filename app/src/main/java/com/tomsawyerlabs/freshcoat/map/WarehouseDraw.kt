@@ -69,6 +69,7 @@ private enum class Font(val units: Float, private val pick: () -> Color, val wei
     FLabel(15f, { MapColors.dim }, alpha = 0.85f),
     BayLabel(170f, { MapColors.text }, FontWeight.Bold, 0.08f),
     Big(30f, { MapColors.text }, FontWeight.Medium),
+    Huge(56f, { MapColors.text }, FontWeight.Medium),
     Bold(18f, { MapColors.text }, FontWeight.Bold),
     Grid(12f, { MapColors.dim }, alpha = 0.75f),
     Marker(13f, { MapColors.primary }),
@@ -517,21 +518,24 @@ fun DrawScope.drawWarehouseLive(
             modeColor != null && s.state != "off" -> pen.box(chip.whole, MapColors.card, modeColor, 2.5f, 12f)
             else -> pen.box(chip.whole, MapColors.card, MapColors.divider, 1.5f, 12f)
         }
-        pen.text(cl.config.name, chip.at(-8.0, 4.0), Font.Normal, Anchor.Start)
+        val modeAnchor = if (cl.tall) Anchor.End else Anchor.Start
+        val tempFont = if (cl.tall) Font.Huge else Font.Big
+        val targetFont = if (cl.tall) Font.Normal else Font.Small
+        pen.text(cl.config.name, cl.nameAt, if (cl.tall) Font.Bold else Font.Normal, Anchor.Start)
         if (!live) {
-            pen.text("?", chip.at(-8.0, 0.6), Font.Mode, Anchor.Start)
-            pen.text("—", chip.at(-0.8, 2.6), Font.Big)
-            pen.text(s?.state ?: "missing", chip.at(-0.8, -0.4), Font.Small)
+            pen.text("?", cl.modeAt, Font.Mode, modeAnchor)
+            pen.text("—", cl.tempAt, tempFont)
+            pen.text(s?.state ?: "missing", cl.targetAt, targetFont)
         } else {
-            pen.text(HVAC_LABEL[s.state] ?: s.state.uppercase(), chip.at(-8.0, 0.6), Font.Mode, Anchor.Start, modeColor.takeIf { s.state != "off" })
+            pen.text(HVAC_LABEL[s.state] ?: s.state.uppercase(), cl.modeAt, Font.Mode, modeAnchor, modeColor.takeIf { s.state != "off" })
             val cur = attr(s, "current_temperature")
-            pen.text(if (cur != null) "${cur.roundToInt()}°" else "—", chip.at(-0.8, 2.6), Font.Big)
+            pen.text(if (cur != null) "${cur.roundToInt()}°" else "—", cl.tempAt, tempFont)
             val target = overlay.drafts[cl.config.entity] ?: attr(s, "temperature")
-            pen.text(if (s.state == "off") "off · ${fmt(target)}°" else "→ ${fmt(target)}°", chip.at(-0.8, -0.4), Font.Small)
+            pen.text(if (s.state == "off") "off · ${fmt(target)}°" else "→ ${fmt(target)}°", cl.targetAt, targetFont)
         }
-        for ((box, label, x) in listOf(Triple(cl.minus, "−", 3.6), Triple(cl.plus, "+", 6.6))) {
-            pen.box(box, Palette.ink.copy(alpha = 0.06f), MapColors.divider, 1.2f, 6f)
-            pen.text(label, chip.at(x, 2.3), Font.Normal)
+        for ((box, label, at) in listOf(Triple(cl.minus, "−", cl.minusAt), Triple(cl.plus, "+", cl.plusAt))) {
+            pen.box(box, Palette.ink.copy(alpha = 0.06f), MapColors.divider, 1.2f, if (cl.tall) 8f else 6f)
+            pen.text(label, at, if (cl.tall) Font.Big else Font.Normal)
         }
         val follow = cl.config.follow
         if (cl.follow != null && follow != null) {
@@ -543,7 +547,7 @@ fun DrawScope.drawWarehouseLive(
                 "off" -> "On its own"
                 else -> "Follow: offline"
             }
-            pen.text(word, chip.at(0.0, -3.5), Font.Small)
+            pen.text(word, cl.followAt, if (cl.tall) Font.Normal else Font.Small)
         }
     }
 

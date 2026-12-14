@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -94,7 +93,7 @@ fun MainScreen(
         }
     }
     val cameras: @Composable (Modifier) -> Unit = { m ->
-        if (config.cameras.isNotEmpty()) CameraPane(config.cameras, m.aspectRatio(16f / 9f))
+        if (config.cameras.isNotEmpty()) CameraPane(config.cameras, 16f / 9f, m)
     }
     val weather: @Composable (Modifier) -> Unit = { m ->
         config.weather?.let { WeatherPane(it, states[it.entity], ha, m) }
@@ -188,7 +187,7 @@ private fun WarehouseScreen(
     }
     val media: @Composable (Modifier) -> Unit = { m ->
         Column(m, verticalArrangement = Arrangement.spacedBy(gap)) {
-            if (config.cameras.isNotEmpty()) CameraPane(config.cameras, Modifier.fillMaxWidth().aspectRatio(4f / 3f))
+            if (config.cameras.isNotEmpty()) CameraPane(config.cameras, 4f / 3f, Modifier.fillMaxWidth())
             if (music != null && musicState != null && musicActive(musicState)) {
                 NowPlaying(music, musicState, ha, http, Modifier.fillMaxWidth())
             }

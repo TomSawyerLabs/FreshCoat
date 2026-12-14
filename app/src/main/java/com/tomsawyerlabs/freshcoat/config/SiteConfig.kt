@@ -84,6 +84,7 @@ data class SiteConfig(
         cameras.forEachIndexed { i, c ->
             require(c.name.isNotBlank()) { "cameras[$i].name must not be empty" }
             require(c.rtspUrl.startsWith("rtsp://")) { "cameras[$i].rtsp_url must be an rtsp:// URL" }
+            c.crop?.validate("cameras[$i].crop")
         }
         weather?.let {
             requireEntityId("weather.entity", it.entity)
@@ -197,7 +198,32 @@ data class CameraConfig(
     val name: String,
     /** Played straight from the stream server (RTSP over TCP), so it must be reachable from the tablet. */
     @SerialName("rtsp_url") val rtspUrl: String,
+    /** Show only a band of the picture, filling the pane, instead of all of it with bars. */
+    val crop: CameraCrop? = null,
 )
+
+/**
+ * A camera's visible band: the pane takes [aspect] (`"16:9"`), the picture
+ * fills it, and what's cut off is split so the point [focusY] of the way down
+ * the picture (0 top, 1 bottom) stays in the middle where it can.
+ */
+@Serializable
+data class CameraCrop(
+    val aspect: String,
+    @SerialName("focus_y") val focusY: Double = 0.5,
+) {
+    /** Width over height. */
+    val ratio: Float
+        get() = aspect.split(':').map { it.trim().toFloat() }.let { (w, h) -> w / h }
+
+    fun validate(field: String) {
+        val parts = aspect.split(':')
+        require(parts.size == 2 && parts.all { it.trim().toFloatOrNull()?.let { v -> v > 0 } == true }) {
+            "$field.aspect must be like \"16:9\""
+        }
+        require(focusY in 0.0..1.0) { "$field.focus_y must be 0–1" }
+    }
+}
 
 @Serializable
 data class WeatherConfig(

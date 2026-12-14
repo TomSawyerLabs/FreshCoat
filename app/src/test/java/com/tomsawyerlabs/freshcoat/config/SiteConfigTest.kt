@@ -77,6 +77,19 @@ class SiteConfigTest {
     }
 
     @Test
+    fun `a camera crop`() {
+        val crop = "\"rtsp_url\": \"rtsp://cams.example:8554/door\", \"crop\": {\"aspect\": \"16:9\", \"focus_y\": 0.6}"
+        val all = good.replace("\"idle_return_seconds\": 30,", panels)
+        val cropped = all.replace("\"rtsp_url\": \"rtsp://cams.example:8554/door\"", crop)
+        val c = parse(cropped).cameras.single().crop!!
+        assertEquals(16f / 9f, c.ratio, 1e-6f)
+        assertEquals(0.6, c.focusY, 0.0)
+        assertEquals(null, parse(all).cameras.single().crop)
+        assertThrows(ConfigException::class.java) { parse(cropped.replace("16:9", "wide")) }
+        assertThrows(ConfigException::class.java) { parse(cropped.replace("0.6", "1.5")) }
+    }
+
+    @Test
     fun `no freshcoat key`() {
         assertThrows(ConfigException::class.java) { parse("""{"views": []}""") }
     }

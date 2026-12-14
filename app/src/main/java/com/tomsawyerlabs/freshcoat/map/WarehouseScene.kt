@@ -97,17 +97,95 @@ class WarehouseScene(val geo: WarehouseGeometry) {
         AllLights(chip, tall, cells.map { it.first to it.second }, cells.map { it.third })
     }
 
-    class Climate(val config: WarehouseMapConfig.Climate, val chip: Chip, val minus: Box, val plus: Box, val follow: Box?)
+    /**
+     * A heat pump's chip. Beside the map, it grows along its wall into the
+     * free stretch around it (up to the view's end and the next chip), and a
+     * [tall] one lays out bigger, top to bottom.
+     */
+    class Climate(
+        val config: WarehouseMapConfig.Climate,
+        val chip: Chip,
+        val tall: Boolean,
+        val minus: Box,
+        val plus: Box,
+        val follow: Box?,
+        val nameAt: WarehouseGeometry.Pt,
+        val modeAt: WarehouseGeometry.Pt,
+        val tempAt: WarehouseGeometry.Pt,
+        val targetAt: WarehouseGeometry.Pt,
+        val minusAt: WarehouseGeometry.Pt,
+        val plusAt: WarehouseGeometry.Pt,
+        val followAt: WarehouseGeometry.Pt,
+    )
+
+    /** The stretch of its wall, in ft along it, the chip for [cl] gets. */
+    internal fun climateSpan(cl: WarehouseMapConfig.Climate): ClosedFloatingPointRange<Double> {
+        val compact = (cl.xFt - CHIP_H_FT / 2)..(cl.xFt + CHIP_H_FT / 2)
+        if (!geo.beside(WarehouseMapConfig.wall(cl.wall))) return compact
+        // Climates are on north or south, so "along" is x: the view runs past
+        // the west and east walls by their margins.
+        var lo = -geo.pad.getValue(geo.sideOf(WarehouseMapConfig.Wall.West)) + CLIMATE_EDGE_FT
+        var hi = geo.w + geo.pad.getValue(geo.sideOf(WarehouseMapConfig.Wall.East)) - CLIMATE_EDGE_FT
+        val others = buildList {
+            config.allLights?.takeIf { it.wall == cl.wall }?.let { add(it.fromFt to it.toFt) }
+            config.hvacMaster?.takeIf { it.wall == cl.wall }?.let { add(it.fromFt to it.toFt) }
+        }
+        for ((from, to) in others) {
+            if (to <= cl.xFt) lo = maxOf(lo, to + CHIP_GAP_ALONG_FT)
+            if (from >= cl.xFt) hi = minOf(hi, from - CHIP_GAP_ALONG_FT)
+        }
+        for (o in config.climate) {
+            if (o === cl || o.wall != cl.wall) continue
+            val mid = (o.xFt + cl.xFt) / 2
+            if (o.xFt < cl.xFt) lo = maxOf(lo, mid + CHIP_GAP_ALONG_FT / 2)
+            if (o.xFt > cl.xFt) hi = minOf(hi, mid - CHIP_GAP_ALONG_FT / 2)
+        }
+        if (hi - lo < CHIP_H_FT) return compact
+        val span = minOf(hi - lo, CLIMATE_MAX_FT)
+        val centre = cl.xFt.coerceIn(lo + span / 2, hi - span / 2)
+        return (centre - span / 2)..(centre + span / 2)
+    }
 
     val climates: List<Climate> = config.climate.map { cl ->
-        val chip = geo.chipBox(WarehouseMapConfig.wall(cl.wall), cl.xFt, CHIP_W_FT, CHIP_H_FT)
-        Climate(
-            config = cl,
-            chip = chip,
-            minus = chip.rect(3.6 - 1.3, 3.6 + 1.3, 0.2, 4.4),
-            plus = chip.rect(6.6 - 1.3, 6.6 + 1.3, 0.2, 4.4),
-            follow = cl.follow?.let { chip.rect(-8.4, 8.4, -5.4, -1.6) },
-        )
+        val span = climateSpan(cl)
+        val length = span.endInclusive - span.start
+        val chip = geo.chipBox(WarehouseMapConfig.wall(cl.wall), (span.start + span.endInclusive) / 2, CHIP_W_FT, length)
+        if (length >= CLIMATE_TALL_FT) {
+            val hh = chip.halfH
+            val btnY1 = hh - 22.0
+            val btnY2 = hh - 16.4
+            Climate(
+                config = cl,
+                chip = chip,
+                tall = true,
+                minus = chip.rect(-8.4, -0.4, btnY1, btnY2),
+                plus = chip.rect(0.4, 8.4, btnY1, btnY2),
+                follow = cl.follow?.let { chip.rect(-8.4, 8.4, 0.8 - hh, 5.2 - hh) },
+                nameAt = chip.at(-8.0, hh - 2.6),
+                modeAt = chip.at(8.0, hh - 2.6),
+                tempAt = chip.at(0.0, hh - 9.0),
+                targetAt = chip.at(0.0, hh - 14.0),
+                minusAt = chip.at(-4.4, (btnY1 + btnY2) / 2),
+                plusAt = chip.at(4.4, (btnY1 + btnY2) / 2),
+                followAt = chip.at(0.0, 3.0 - hh),
+            )
+        } else {
+            Climate(
+                config = cl,
+                chip = chip,
+                tall = false,
+                minus = chip.rect(3.6 - 1.3, 3.6 + 1.3, 0.2, 4.4),
+                plus = chip.rect(6.6 - 1.3, 6.6 + 1.3, 0.2, 4.4),
+                follow = cl.follow?.let { chip.rect(-8.4, 8.4, -5.4, -1.6) },
+                nameAt = chip.at(-8.0, 4.0),
+                modeAt = chip.at(-8.0, 0.6),
+                tempAt = chip.at(-0.8, 2.6),
+                targetAt = chip.at(-0.8, -0.4),
+                minusAt = chip.at(3.6, 2.3),
+                plusAt = chip.at(6.6, 2.3),
+                followAt = chip.at(0.0, -3.5),
+            )
+        }
     }
 
     /** All HVAC: positions in ft from the chip's centre, for a chip beside the map (tall) or above/below it. */
@@ -227,6 +305,18 @@ class WarehouseScene(val geo: WarehouseGeometry) {
         const val BAR_TOGGLE_MARGIN_FT = 0.75
         const val BAR_TOGGLE_H_FT = 4.0
         const val HIT_PAD_FT = 1.2
+
+        /** A grown climate chip stays this far from the view's end... */
+        const val CLIMATE_EDGE_FT = 0.6
+
+        /** ...and this far from the next chip along its wall. */
+        const val CHIP_GAP_ALONG_FT = 1.0
+
+        /** A climate chip grows to at most this long... */
+        const val CLIMATE_MAX_FT = 36.0
+
+        /** ...and from this long lays out tall. */
+        const val CLIMATE_TALL_FT = 29.0
 
         /** On → Half → Off → On; Mixed or anything else → On. */
         fun nextLevel(state: ZoneState): Level = when (state) {
