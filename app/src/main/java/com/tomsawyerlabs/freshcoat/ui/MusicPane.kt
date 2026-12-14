@@ -5,6 +5,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -30,15 +32,17 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +54,7 @@ import com.tomsawyerlabs.freshcoat.ha.EntityState
 import com.tomsawyerlabs.freshcoat.ha.HomeAssistant
 import com.tomsawyerlabs.freshcoat.music.ClockSkew
 import com.tomsawyerlabs.freshcoat.music.LyricsData
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -62,7 +67,6 @@ import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import kotlin.math.roundToInt
 
 /** Whether the player has something to show: playing or paused, not idle or off. */
 fun musicActive(state: EntityState?): Boolean =
@@ -201,7 +205,7 @@ private fun DrawScope.drawGlyph(glyph: Glyph, color: Color) {
 
 /**
  * Synced lyrics for what's playing, from the HA host's lyrics JSON: polled
- * every [LYRICS_POLL_MS], with the current line kept a third of the way down
+ * every [LYRICS_POLL_MS], with the current line kept in the middle
  * and timed on HA's clock (corrected for this tablet's skew).
  */
 @Composable
@@ -227,9 +231,8 @@ fun LyricsPane(config: MusicConfig, ha: HomeAssistant, http: OkHttpClient, modif
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No lyrics for this track", color = Palette.textDim) }
             else -> BoxWithConstraints(Modifier.fillMaxSize()) {
                 val list = rememberLazyListState()
-                val third = with(LocalDensity.current) { (maxHeight / 3).roundToPx() }
                 LaunchedEffect(lyrics, current) {
-                    if (current >= 0) list.animateScrollToItem(current, -third)
+                    if (current >= 0) list.centre(current)
                 }
                 LazyColumn(
                     state = list,
@@ -240,10 +243,19 @@ fun LyricsPane(config: MusicConfig, ha: HomeAssistant, http: OkHttpClient, modif
                 ) {
                     itemsIndexed(lyrics.lines) { i, line ->
                         val distance = i - current
+                        // Every line is laid out at the current line's size and the
+                        // others drawn smaller, so the highlight moving never reflows
+                        // the list under the scroll.
+                        val scale = if (distance == 0) 1f else LYRIC_OTHER_SCALE
                         Text(
                             line.text,
-                            fontSize = if (distance == 0) 22.sp else 18.sp,
+                            fontSize = 22.sp,
                             fontWeight = FontWeight.Bold,
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                                transformOrigin = TransformOrigin(0f, 0.5f)
+                            },
                             color = when {
                                 distance == 0 -> Palette.text
                                 distance in -1..2 -> Palette.text.copy(alpha = 0.55f)
@@ -268,5 +280,18 @@ private suspend fun fetchLyrics(http: OkHttpClient, url: HttpUrl, skew: ClockSke
     }
 }
 
+/** Scrolls so line [index]'s middle sits at the middle of the viewport. */
+private suspend fun LazyListState.centre(index: Int) {
+    if (layoutInfo.visibleItemsInfo.none { it.index == index }) {
+        scrollToItem(index)
+        withFrameNanos { } // let the jump lay out before measuring it
+    }
+    val info = layoutInfo
+    val item = info.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+    val middle = (info.viewportStartOffset + info.viewportEndOffset) / 2
+    animateScrollBy((item.offset + item.size / 2 - middle).toFloat())
+}
+
+private const val LYRIC_OTHER_SCALE = 18f / 22f
 private const val LYRICS_POLL_MS = 4_000L
 private const val TICK_MS = 250L
