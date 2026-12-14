@@ -246,16 +246,21 @@ internal fun cropBand(videoW: Float, videoH: Float, paneW: Float, paneH: Float, 
 }
 
 /**
- * Playback speed for a live stream with [aheadMs] of video waiting: fast while
- * more than [CATCH_UP_ABOVE_MS] is, back to normal under [CATCH_UP_BELOW_MS]
- * (and in between, whatever it was, so it doesn't flap).
+ * Playback speed for a live stream with [aheadMs] of video waiting: a little
+ * fast while more than [CATCH_UP_ABOVE_MS] is, double over [RUSH_ABOVE_MS]
+ * (the doorbell's stream arrives in bursts of up to 5 s, which 1.15x takes
+ * half a minute to drain), and back to normal under [CATCH_UP_BELOW_MS]. In
+ * between it keeps its speed, so it doesn't flap.
  */
 internal fun catchUpSpeed(aheadMs: Long, current: Float): Float = when {
-    aheadMs > CATCH_UP_ABOVE_MS -> CATCH_UP_SPEED
+    aheadMs > RUSH_ABOVE_MS -> RUSH_SPEED
+    aheadMs > CATCH_UP_ABOVE_MS -> maxOf(current, CATCH_UP_SPEED)
     aheadMs < CATCH_UP_BELOW_MS -> 1f
     else -> current
 }
 
+internal const val RUSH_ABOVE_MS = 1_500L
+internal const val RUSH_SPEED = 2f
 internal const val CATCH_UP_ABOVE_MS = 600L
 internal const val CATCH_UP_BELOW_MS = 300L
 internal const val CATCH_UP_SPEED = 1.15f
