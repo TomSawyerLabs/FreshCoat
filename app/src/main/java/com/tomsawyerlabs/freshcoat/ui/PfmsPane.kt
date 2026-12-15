@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.net.http.SslError
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
@@ -216,6 +217,10 @@ private fun PfmsPage(state: PfmsState, index: Int, visible: Boolean) {
         modifier = if (visible) Modifier.fillMaxSize() else Modifier.size(0.dp),
         factory = { context ->
             WebView(context).apply {
+                // AndroidView defaults to WRAP_CONTENT, which Chromium takes as
+                // a page sized to its content: it then resolves vh/dvh against
+                // a zero height and pFMS (100dvh root) renders 0 px tall.
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                 settings.javaScriptEnabled = true
                 settings.domStorageEnabled = true
                 webViewClient = PfmsClient(state, index)
