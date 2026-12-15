@@ -52,6 +52,7 @@ The optional panels (leave a key out and that panel isn't shown):
 
 - `cameras` play RTSP (over TCP) straight from the stream server, so it has
   to be reachable from the tablet. One shows at a time; tap for the next.
+  With more than one, the name of the one showing is captioned.
   Video only (no audio). Playback speeds up when it falls behind, so it
   stays near live over long runs.
   An optional `"crop": {"aspect": "16:9", "focus_y": 0.55}` fills a pane of

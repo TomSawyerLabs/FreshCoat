@@ -214,15 +214,17 @@ fun CameraPane(cameras: List<CameraConfig>, aspect: Float, modifier: Modifier = 
                 )
             }
         }
-        Row(
-            Modifier.align(Alignment.BottomStart).padding(10.dp)
-                .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(camera.name, color = OnVideo, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-            if (cameras.size > 1) {
+        // A lone camera needs no caption; with several, the chip says which
+        // one is showing and how many a tap cycles through.
+        if (cameras.size > 1) {
+            Row(
+                Modifier.align(Alignment.BottomStart).padding(10.dp)
+                    .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(camera.name, color = OnVideo, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 cameras.indices.forEach { i ->
                     Box(Modifier.size(7.dp).clip(CircleShape).background(if (i == index) OnVideo else OnVideoDim.copy(alpha = 0.4f)))
                 }
