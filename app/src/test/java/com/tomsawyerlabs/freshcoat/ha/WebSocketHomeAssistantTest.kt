@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -79,5 +80,73 @@ class WebSocketHomeAssistantTest {
             ha.stop()
             scope.cancel()
         }
+    }
+
+    /**
+     * HA's own rule (core `websocket_api/connection.py`): an id not above the last one is refused.
+     * [refuseEntities] says whether to refuse this connection's entity subscription outright.
+     */
+    private fun strictHa(refuseEntities: Boolean = false) = object : WebSocketListener() {
+        private var lastId = 0
+
+        override fun onOpen(webSocket: WebSocket, response: okhttp3.Response) {
+            webSocket.send("""{"type": "auth_required"}""")
+        }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            webSocket.close(1000, null)
+        }
+
+        override fun onMessage(webSocket: WebSocket, text: String) {
+            val m = Json.parseToJsonElement(text).jsonObject
+            val type = m["type"]?.jsonPrimitive?.content
+            if (type == "auth") {
+                webSocket.send("""{"type": "auth_ok"}""")
+                return
+            }
+            val id = m.getValue("id").jsonPrimitive.int
+            if (id <= lastId || (refuseEntities && type == "subscribe_entities")) {
+                webSocket.send(
+                    """{"id": $id, "type": "result", "success": false, "error": {"code": "id_reuse", "message": "Identifier values have to increase."}}""",
+                )
+                return
+            }
+            lastId = id
+            val result = if (type == "auth/current_user") """{"id": "u", "name": "Kiosk", "is_admin": false}""" else "null"
+            webSocket.send("""{"id": $id, "type": "result", "success": true, "result": $result}""")
+            if (type == "subscribe_entities") {
+                webSocket.send("""{"id": $id, "type": "event", "event": {"a": {"light.a": {"s": "on", "a": {}, "lc": 1.0}}}}""")
+            }
+        }
+    }
+
+    private fun withHa(vararg connections: WebSocketListener, block: suspend CoroutineScope.(WebSocketHomeAssistant) -> Unit) {
+        connections.forEach { server.enqueue(MockResponse.Builder().webSocketUpgrade(it).build()) }
+        val base = server.url("/")
+        val tokens = AccessTokens(HaAuth(OkHttpClient()), base, "refresh", HaAuth.Tokens("access", Long.MAX_VALUE, null))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val ha = WebSocketHomeAssistant(base, tokens, OkHttpClient(), scope)
+        try {
+            runBlocking { block(ha) }
+        } finally {
+            ha.stop()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `sends ids in order from many threads at once`() = withHa(strictHa()) { ha ->
+        ha.start()
+        withTimeout(10_000) {
+            List(500) { async(Dispatchers.Default) { ha.currentUser() } }.awaitAll()
+        }
+    }
+
+    @Test
+    fun `reconnects when the entity subscription is refused`() = withHa(strictHa(refuseEntities = true), strictHa()) { ha ->
+        ha.watch(setOf("light.a"))
+        ha.start()
+        val states = withTimeout(10_000) { ha.states.first { it.isNotEmpty() } }
+        assertEquals("on", states.getValue("light.a").state)
     }
 }

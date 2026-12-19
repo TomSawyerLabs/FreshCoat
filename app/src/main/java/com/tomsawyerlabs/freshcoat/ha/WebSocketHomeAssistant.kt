@@ -37,7 +37,6 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * [HomeAssistant] over HA's WebSocket API (`/api/websocket`).
@@ -46,7 +45,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * entities with `subscribe_entities` (compressed state deltas), pings every
  * [PING_MS], and on any failure drops every pending request, waits (1 s,
  * doubling to 30 s) and starts again. A fresh subscription always starts from
- * an empty state map, so a reconnect can't leave stale entities behind.
+ * an empty state map, so a reconnect can't leave stale entities behind. A
+ * refused subscription counts as a failure: without it every entity would look
+ * offline on a connection that otherwise works.
  */
 class WebSocketHomeAssistant(
     private val base: HttpUrl,
@@ -67,7 +68,11 @@ class WebSocketHomeAssistant(
 
     // The connection loop and its children run one at a time on this.
     private val confined = Dispatchers.Default.limitedParallelism(1)
-    private val nextId = AtomicInteger(1)
+
+    // HA refuses a command whose id isn't above the last one it got, so taking
+    // an id and sending it happen together under [sendLock].
+    private val sendLock = Any()
+    private var lastId = 0
     private val pending = ConcurrentHashMap<Int, CompletableDeferred<JsonElement?>>()
 
     @Volatile private var socket: WebSocket? = null
@@ -148,18 +153,27 @@ class WebSocketHomeAssistant(
     /** Sends a command and waits for its `result`. */
     private suspend fun send(command: JsonObject): JsonElement? {
         val ws = socket ?: throw NotConnectedException()
-        val id = nextId.getAndIncrement()
         val deferred = CompletableDeferred<JsonElement?>()
-        pending[id] = deferred
-        val sent = ws.send(JsonObject(command + ("id" to JsonPrimitive(id))).toString())
-        if (!sent) {
-            pending.remove(id)
-            throw NotConnectedException()
-        }
+        val id = sendWithId(ws, command) { pending[it] = deferred } ?: throw NotConnectedException()
         try {
             return deferred.await()
         } finally {
             pending.remove(id)
+        }
+    }
+
+    /**
+     * Sends [command] with the next id, and returns that id, or null if the
+     * socket is closed. [beforeSend] gets the id before HA can answer it.
+     */
+    private fun sendWithId(ws: WebSocket, command: JsonObject, beforeSend: (Int) -> Unit = {}): Int? = synchronized(sendLock) {
+        val id = ++lastId
+        beforeSend(id)
+        if (ws.send(JsonObject(command + ("id" to JsonPrimitive(id))).toString())) {
+            id
+        } else {
+            pending.remove(id)
+            null
         }
     }
 
@@ -197,7 +211,7 @@ class WebSocketHomeAssistant(
     }
 
     /** One connection, from connect to failure. Throws when it ends. */
-    private suspend fun session(onAuthenticated: () -> Unit) = coroutineScope {
+    private suspend fun session(onSubscribed: () -> Unit) = coroutineScope {
         _connection.value = ConnectionState.Connecting
         val incoming = Channel<Incoming>(Channel.UNLIMITED)
         val wsUrl = base.newBuilder().encodedPath("/api/websocket").query(null).build()
@@ -243,36 +257,37 @@ class WebSocketHomeAssistant(
                     "auth_ok" -> {
                         socket = ws
                         _connection.value = ConnectionState.Connected
-                        onAuthenticated()
                         // Non-admin users may subscribe to this one (it's how the HA frontend reloads dashboards).
-                        lovelaceSubscription = nextId.getAndIncrement().also { id ->
-                            ws.send(
-                                buildJsonObject {
-                                    put("id", JsonPrimitive(id))
-                                    put("type", JsonPrimitive("subscribe_events"))
-                                    put("event_type", JsonPrimitive("lovelace_updated"))
-                                }.toString(),
-                            )
-                        }
+                        lovelaceSubscription = sendWithId(
+                            ws,
+                            buildJsonObject {
+                                put("type", JsonPrimitive("subscribe_events"))
+                                put("event_type", JsonPrimitive("lovelace_updated"))
+                            },
+                        )
                         launch {
                             watched.collect { ids ->
                                 subscription?.let { old ->
-                                    sendQuietly(ws, "unsubscribe_events", "subscription" to JsonPrimitive(old))
+                                    sendWithId(
+                                        ws,
+                                        buildJsonObject {
+                                            put("type", JsonPrimitive("unsubscribe_events"))
+                                            put("subscription", JsonPrimitive(old))
+                                        },
+                                    )
                                 }
                                 if (ids.isEmpty()) {
                                     subscription = null
                                     _states.value = emptyMap()
                                     return@collect
                                 }
-                                val id = nextId.getAndIncrement()
-                                subscription = id
                                 _states.value = emptyMap()
-                                ws.send(
+                                subscription = sendWithId(
+                                    ws,
                                     buildJsonObject {
-                                        put("id", JsonPrimitive(id))
                                         put("type", JsonPrimitive("subscribe_entities"))
                                         put("entity_ids", buildJsonArray { ids.sorted().forEach { add(JsonPrimitive(it)) } })
-                                    }.toString(),
+                                    },
                                 )
                             }
                         }
@@ -283,7 +298,7 @@ class WebSocketHomeAssistant(
                                     incoming.trySend(Incoming.Closed("no answer to ping"))
                                     return@launch
                                 }
-                                sendQuietly(ws, "ping")
+                                sendWithId(ws, buildJsonObject { put("type", JsonPrimitive("ping")) })
                             }
                         }
                     }
@@ -299,14 +314,18 @@ class WebSocketHomeAssistant(
                     }
                     "result" -> {
                         val id = message.getValue("id").jsonPrimitive.int
-                        val waiter = pending[id] ?: continue
-                        if (message["success"]?.jsonPrimitive?.boolean == true) {
-                            waiter.complete(message["result"])
+                        val error = if (message["success"]?.jsonPrimitive?.boolean == true) {
+                            null
                         } else {
-                            val error = message["error"]?.jsonObject
-                            waiter.completeExceptionally(
-                                HaException(error?.get("message")?.jsonPrimitive?.content ?: "Home Assistant reported an error"),
-                            )
+                            message["error"]?.jsonObject?.get("message")?.jsonPrimitive?.content
+                                ?: "Home Assistant reported an error"
+                        }
+                        if (id == subscription || id == lovelaceSubscription) {
+                            if (error != null) throw HaException("Subscription refused: $error")
+                            if (id == subscription) onSubscribed()
+                        } else {
+                            val waiter = pending[id] ?: continue
+                            if (error == null) waiter.complete(message["result"]) else waiter.completeExceptionally(HaException(error))
                         }
                     }
                 }
@@ -316,16 +335,6 @@ class WebSocketHomeAssistant(
             ws.cancel()
             coroutineContext[Job]?.children?.forEach { it.cancel() }
         }
-    }
-
-    private fun sendQuietly(ws: WebSocket, type: String, vararg fields: Pair<String, JsonElement>) {
-        ws.send(
-            buildJsonObject {
-                put("id", JsonPrimitive(nextId.getAndIncrement()))
-                put("type", JsonPrimitive(type))
-                fields.forEach { (k, v) -> put(k, v) }
-            }.toString(),
-        )
     }
 
     private companion object {
