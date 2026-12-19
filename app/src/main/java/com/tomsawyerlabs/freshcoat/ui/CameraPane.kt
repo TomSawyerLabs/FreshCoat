@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
@@ -60,7 +61,8 @@ import kotlinx.coroutines.delay
  * The live cameras, one at a time: tap to show the next. Plays RTSP straight
  * from the stream server with the hardware decoder, video only, with a small
  * buffer and a catch-up ([catchUpSpeed]) so it stays close to live. It stops
- * while the app isn't showing and reconnects by itself after an error.
+ * while the app isn't showing, and starts the stream again whenever it stops
+ * playing: an error, a stall, or the server ending it.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -138,14 +140,25 @@ fun CameraPane(cameras: List<CameraConfig>, aspect: Float, modifier: Modifier = 
             }
         }
     }
-    LaunchedEffect(error) {
-        if (error == null) return@LaunchedEffect
-        delay(RETRY_MS)
-        attempt++
-    }
 
     // Only stream while the app is in front.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Not every failure is an error: when the server ends the stream or goes
+    // quiet, the player just stops on its last frame.
+    LaunchedEffect(lifecycle, player) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            var stoppedMs = 0L
+            while (true) {
+                delay(STOPPED_CHECK_MS)
+                stoppedMs = if (player.isPlaying) 0 else stoppedMs + STOPPED_CHECK_MS
+                if (stoppedMs >= if (error != null) RETRY_MS else STALL_MS) {
+                    Log.w(TAG, "camera not playing for $stoppedMs ms (state ${player.playbackState}, error $error): starting it again")
+                    stoppedMs = 0
+                    attempt++
+                }
+            }
+        }
+    }
     DisposableEffect(lifecycle, player) {
         var stopped = false
         val observer = LifecycleEventObserver { _, event ->
@@ -278,3 +291,5 @@ private const val TAG = "FreshCoat/Camera"
 private const val LIVE_BUFFER_MS = 1_000
 private const val LIVE_START_MS = 250
 private const val RETRY_MS = 5_000L
+private const val STALL_MS = 15_000L
+private const val STOPPED_CHECK_MS = 1_000L
