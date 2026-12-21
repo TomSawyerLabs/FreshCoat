@@ -54,6 +54,7 @@ import com.tomsawyerlabs.freshcoat.ha.EntityState
 import com.tomsawyerlabs.freshcoat.ha.HomeAssistant
 import com.tomsawyerlabs.freshcoat.music.ClockSkew
 import com.tomsawyerlabs.freshcoat.music.LyricsData
+import com.tomsawyerlabs.freshcoat.music.trackText
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -118,8 +119,8 @@ fun NowPlaying(
                         art?.let { Image(it, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
                     }
                     Column(Modifier.weight(1f)) {
-                        Text(attr("media_title") ?: "—", fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(attr("media_artist") ?: "", fontSize = 14.sp, color = Palette.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(attr("media_title")?.let(::trackText) ?: "—", fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(attr("media_artist")?.let(::trackText) ?: "", fontSize = 14.sp, color = Palette.textDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (!narrow) buttons()
                 }
