@@ -59,11 +59,13 @@ fun MainScreen(
     onOpenLights: () -> Unit,
     showMarker: Boolean,
     turnMap: Boolean,
+    eventSwitch: Boolean,
     lastTouch: Long,
     modifier: Modifier = Modifier,
 ) {
+    val eventRow: @Composable () -> Unit = { if (eventSwitch) config.event?.let { EventSwitch(it, states, ha) } }
     config.warehouseMap?.let {
-        WarehouseScreen(config, it, states, ha, http, showMarker, turnMap, lastTouch, modifier)
+        WarehouseScreen(config, it, states, ha, http, showMarker, turnMap, eventRow, lastTouch, modifier)
         return
     }
     val gap = 12.dp
@@ -121,6 +123,7 @@ fun MainScreen(
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
                     tiles(Modifier.weight(1f).fillMaxWidth())
+                    eventRow()
                     cameras(Modifier.fillMaxWidth())
                 }
                 if (hasMiddle) {
@@ -138,6 +141,7 @@ fun MainScreen(
                 verticalArrangement = Arrangement.spacedBy(gap),
             ) {
                 tiles(Modifier.height(h * 0.4f).fillMaxWidth())
+                eventRow()
                 cameras(Modifier.fillMaxWidth())
                 weather(Modifier.fillMaxWidth())
                 if (config.calendar != null || music != null) agenda(Modifier.height(h * 0.45f).fillMaxWidth())
@@ -167,6 +171,7 @@ private fun WarehouseScreen(
     http: OkHttpClient,
     showMarker: Boolean,
     turnMap: Boolean,
+    eventRow: @Composable () -> Unit,
     lastTouch: Long,
     modifier: Modifier,
 ) {
@@ -218,6 +223,7 @@ private fun WarehouseScreen(
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
                     buttons(Modifier.weight(1f).fillMaxWidth())
+                    eventRow()
                     config.weather?.let { WeatherPane(it, states[it.entity], ha, Modifier.fillMaxWidth()) }
                 }
                 mapView(Modifier.width(mapWidth).fillMaxHeight())
@@ -236,6 +242,7 @@ private fun WarehouseScreen(
                     BathroomTile(config, states, ha, Modifier.weight(1f).fillMaxHeight())
                     LockupTile(config, states, ha, Modifier.weight(1f).fillMaxHeight())
                 }
+                eventRow()
                 config.weather?.let { WeatherPane(it, states[it.entity], ha, Modifier.fillMaxWidth()) }
                 media(Modifier.fillMaxWidth().height(h * 0.6f))
             }
@@ -255,7 +262,7 @@ private fun countdown(state: EntityState?): String? =
     state?.state?.takeUnless { it == "idle" || it == "unavailable" || it == "unknown" || it.isEmpty() }
 
 @Composable
-private fun GateTile(config: SiteConfig, states: Map<String, EntityState>, ha: HomeAssistant, modifier: Modifier) {
+internal fun GateTile(config: SiteConfig, states: Map<String, EntityState>, ha: HomeAssistant, modifier: Modifier) {
     val gate = config.gate
     val s = states[gate.state]?.state ?: "unavailable"
     val moving = s == "opening" || s == "closing" || s == "moving"
@@ -287,7 +294,7 @@ private fun GateTile(config: SiteConfig, states: Map<String, EntityState>, ha: H
 }
 
 @Composable
-private fun BathroomTile(config: SiteConfig, states: Map<String, EntityState>, ha: HomeAssistant, modifier: Modifier) {
+internal fun BathroomTile(config: SiteConfig, states: Map<String, EntityState>, ha: HomeAssistant, modifier: Modifier) {
     val bath = config.bathroom
     val active = (states[bath.timer]?.state ?: "idle") != "idle"
     val action = rememberAction<Boolean>(ha, "Bathroom", active)

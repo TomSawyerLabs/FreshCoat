@@ -126,10 +126,16 @@ class AppController(private val context: Context) {
         scope.launch { loadConfig(ha) }
     }
 
-    /** Checks [pin] against the config's hash; true unlocks for an admin. Slow (PBKDF2): call off the UI. */
+    /** Checks [pin] against the config's hash. Slow (PBKDF2), so it runs off the UI thread. */
+    suspend fun checkPin(pin: String): Boolean {
+        val ready = _state.value as? AppState.Ready ?: return false
+        return withContext(Dispatchers.Default) { PinHash.parse(ready.config.admin.pinHash).matches(pin) }
+    }
+
+    /** Checks [pin]; true unlocks the tablet for an admin. */
     suspend fun tryUnlock(pin: String): Boolean {
         val ready = _state.value as? AppState.Ready ?: return false
-        val ok = withContext(Dispatchers.Default) { PinHash.parse(ready.config.admin.pinHash).matches(pin) }
+        val ok = checkPin(pin)
         if (ok) {
             _adminUntil.value = System.currentTimeMillis() + ready.config.admin.unlockMinutes * 60_000L
             adminExpiry?.cancel()

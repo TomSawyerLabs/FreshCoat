@@ -39,6 +39,8 @@ data class SiteConfig(
     @SerialName("warehouse_map") val warehouseMap: WarehouseMapConfig? = null,
     /** pFMS pages a tablet can switch to beside the HA screen; see [DeviceProfile.pfms]. */
     val pfms: PfmsConfig? = null,
+    /** What teams see while an event is on; see [DeviceProfile.eventScreen]. */
+    val event: EventConfig? = null,
 ) {
     /** This config as [profile]'s tablet shows it. */
     fun forDevice(profile: DeviceProfile): SiteConfig =
@@ -49,6 +51,7 @@ data class SiteConfig(
         add(gate.state)
         add(gate.countdown)
         add(gate.cancelTimer)
+        gate.hold?.let { add(it) }
         add(bathroom.timer)
         add(bathroom.countdown)
         add(lockup.backDoor)
@@ -58,14 +61,22 @@ data class SiteConfig(
         calendar?.let { add(it.entity) }
         music?.let { add(it.player) }
         warehouseMap?.let { addAll(it.entityIds()) }
+        event?.let { add(it.switch) }
     }
 
     fun validate(): SiteConfig {
         require(devices.isNotEmpty()) { "devices: at least one tablet is required" }
         devices.forEach { (user, d) ->
             require(!d.pfms || pfms != null) { "devices.$user.pfms needs the site's pfms block" }
+            require(!d.eventScreen || event != null) { "devices.$user.event_screen needs the site's event block" }
+            require(!d.eventSwitch || event != null) { "devices.$user.event_switch needs the site's event block" }
         }
         pfms?.validate()
+        event?.let {
+            require(pfms != null) { "event needs the site's pfms block" }
+            it.validate()
+        }
+        gate.hold?.let { requireEntityId("gate.hold", it) }
         require(idleReturnSeconds > 0) { "idle_return_seconds must be > 0" }
         admin.validate()
         update.validate()
@@ -164,6 +175,10 @@ data class DeviceProfile(
     @SerialName("show_printers") val showPrinters: Boolean = true,
     /** Offer the site's [SiteConfig.pfms] pages beside the HA screen. */
     val pfms: Boolean = false,
+    /** While an event is on, show teams the queue and keep everything only staff need behind the PIN. */
+    @SerialName("event_screen") val eventScreen: Boolean = false,
+    /** Show the switch that turns event mode on and off. */
+    @SerialName("event_switch") val eventSwitch: Boolean = false,
     /** Keep Android's Wireless debugging on. Needs Android 11 and Device Owner. */
     @SerialName("wireless_debugging") val wirelessDebugging: Boolean = false,
 )
@@ -213,6 +228,24 @@ data class PfmsConfig(
     }
 }
 
+/** Event mode: while [switch] is on, a tablet with `event_screen` shows teams [page]. */
+@Serializable
+data class EventConfig(
+    /** The `input_boolean.*` that is on during an event. */
+    val switch: String,
+    /** Path of the teams' page on the site's pFMS, e.g. `/line?kiosk`. */
+    val page: String,
+) {
+    fun validate() {
+        requireEntityId("event.switch", switch)
+        require(switch.startsWith("input_boolean.")) { "event.switch must be an input_boolean.* entity" }
+        require(page.startsWith("/")) { "event.page must start with /" }
+    }
+
+    /** [pfms] with the teams' page as its only page. */
+    fun site(pfms: PfmsConfig): PfmsConfig = pfms.copy(pages = listOf(PfmsPage("The queue", page, "human-queue")))
+}
+
 @Serializable
 data class PfmsPage(
     /** The tab's label, e.g. "Match". */
@@ -257,7 +290,14 @@ data class GateConfig(
     val state: String,
     val countdown: String,
     @SerialName("open_script") val openScript: String,
+    /** Runs while [openScript] has the gate open; cancelling it lets the gate close. */
     @SerialName("cancel_timer") val cancelTimer: String,
+    /**
+     * On while anything holds the gate open. On with [cancelTimer] idle means
+     * something else holds it. Opening it here would end that hold when the
+     * timer ran out, so the event screen hides its gate button.
+     */
+    val hold: String? = null,
 )
 
 @Serializable

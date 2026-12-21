@@ -16,6 +16,9 @@ locks the tablet down as a kiosk.
   switcher for Home and the practice Field Management System pages, so a
   single stray tap won't switch screens. Pages open inside the app and can't
   leave the pFMS site.
+- **Event mode:** one switch puts a tablet on a queue screen for teams, with
+  only the gate and bathroom buttons beside it and everything else behind the
+  admin PIN.
 - **Kiosk:** as Device Owner it's the home screen, starts on boot, pins
   itself, hides the status bar, keeps the screen on, and updates itself.
 - **Admin escape hatch:** hold the top-left corner for 5 s, enter the PIN.
@@ -99,6 +102,24 @@ other origins don't open. Tapping the active page returns to its `path`; the
 tablet's Back button navigates within the page. A tablet with `pfms` set and
 no `pfms` block here is a config error.
 
+`event` (optional) configures Event Mode. It needs the `pfms` block:
+
+```json
+"event": {"switch": "input_boolean.event_mode", "page": "/line?kiosk"}
+```
+
+- `switch` is an `input_boolean` helper that is on during an event. If HA
+  can't report its state, tablets stay in their current mode.
+- `page` is the path on `pfms.url` to show during an event, starting with `/`.
+- A tablet with `event_screen` shows that page while the switch is on, with
+  the gate and bathroom buttons beside it. **Staff only** asks for the admin
+  PIN and brings back the usual screen until the tablet has been idle for
+  `idle_return_seconds`.
+- `gate.hold` (optional, in the `gate` block) is an entity that is `on` while
+  anything holds the gate open. When it is `on` and `gate.cancel_timer` is
+  `idle`, something else holds the gate open, so the event screen hides the
+  gate button.
+
 A build rejects a config key it doesn't know, so add a new key to the config
 only after every tablet has updated to a build that reads it.
 
@@ -117,6 +138,10 @@ give each tablet its own non-admin HA user. Each sets `kiosk`,
 - `show_printers` (default `true`): `false` hides the 3D printers on the
   warehouse map.
 - `pfms` (default `false`): `true` adds navigation to the `pfms` pages.
+- `event_screen` (default `false`): `true` switches the tablet to the event
+  screen during an event. Needs the `event` block.
+- `event_switch` (default `false`): `true` adds the **Event Mode** switch to
+  the main screen. Needs the `event` block.
 - `wireless_debugging` (default `false`): `true` keeps Android's Wireless
   debugging on, so a paired computer can still reach the tablet with `adb`
   after a restart or a Wi-Fi drop. Needs Android 11 or newer and Device

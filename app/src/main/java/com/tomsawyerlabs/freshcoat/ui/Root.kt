@@ -96,17 +96,32 @@ private fun Ready(controller: AppController, ready: AppState.Ready, host: Host) 
     val config = remember(ready.config, ready.profile) { ready.config.forDevice(ready.profile) }
     val pfms = config.pfms?.takeIf { ready.profile.pfms }?.let { remember(it) { PfmsState(it) } }
 
-    // Back to the main screen after idle_return_seconds untouched.
-    LaunchedEffect(screen, lastTouch) {
-        if (screen == Screen.Main) return@LaunchedEffect
+    // Event mode: teams get the queue, and staff the usual screen for the PIN.
+    val event = config.event?.takeIf { ready.profile.eventScreen }
+    val eventState = event?.let { states[it.switch]?.state }
+    var eventOn by remember(event) { mutableStateOf(eventIsOn(eventState, was = false)) }
+    var staff by remember { mutableStateOf(false) }
+    var askingStaffPin by remember { mutableStateOf(false) }
+    LaunchedEffect(eventState) { eventOn = eventIsOn(eventState, was = eventOn) }
+    LaunchedEffect(eventOn) {
+        screen = Screen.Main
+        staff = false
+        askingStaffPin = false
+    }
+
+    // Back to the main screen, or the queue, after idle_return_seconds untouched.
+    LaunchedEffect(screen, staff, askingStaffPin, lastTouch) {
+        if (screen == Screen.Main && !staff && !askingStaffPin) return@LaunchedEffect
         val idleFor = System.currentTimeMillis() - lastTouch
         delay((ready.config.idleReturnSeconds * 1000L - idleFor).coerceAtLeast(0))
         screen = Screen.Main
+        staff = false
+        askingStaffPin = false
     }
 
     val home: @Composable () -> Unit = {
         when (screen) {
-            Screen.Main -> MainScreen(config, states, ready.ha, controller.http, onOpenLights = { screen = Screen.Lights }, showMarker = ready.profile.showMarker, turnMap = ready.profile.turnMap, lastTouch = lastTouch)
+            Screen.Main -> MainScreen(config, states, ready.ha, controller.http, onOpenLights = { screen = Screen.Lights }, showMarker = ready.profile.showMarker, turnMap = ready.profile.turnMap, eventSwitch = ready.profile.eventSwitch, lastTouch = lastTouch)
             Screen.Lights -> Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(start = 8.dp, top = 8.dp)) {
                     OutlinedButton(onClick = { screen = Screen.Main }) { Text("‹ Back") }
@@ -122,8 +137,13 @@ private fun Ready(controller: AppController, ready: AppState.Ready, host: Host) 
         if (ready.profile.kiosk && !host.isDeviceOwner) {
             Banner("Not Device Owner, so this tablet isn't locked down. See the setup steps in the FreshCoat README.")
         }
+        if (eventOn && staff) StaffBar(onDone = { staff = false })
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (pfms == null) home() else PfmsNavigation(pfms, home)
+            when {
+                event != null && eventOn && !staff -> EventScreen(config, event, states, ready.ha, onStaff = { askingStaffPin = true })
+                pfms == null -> home()
+                else -> PfmsNavigation(pfms, home)
+            }
         }
     }
 
@@ -131,6 +151,19 @@ private fun Ready(controller: AppController, ready: AppState.Ready, host: Host) 
 
     if (askingPin && adminUntil == null) {
         PinPad(check = { pin -> controller.tryUnlock(pin).also { if (it) askingPin = false } }, onCancel = { askingPin = false })
+    }
+    if (askingStaffPin) {
+        PinPad(
+            check = { pin ->
+                controller.checkPin(pin).also {
+                    if (it) {
+                        staff = true
+                        askingStaffPin = false
+                    }
+                }
+            },
+            onCancel = { askingStaffPin = false },
+        )
     }
     if (adminUntil != null) {
         val update by ready.updater.state.collectAsState()

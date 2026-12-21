@@ -121,6 +121,28 @@ class SiteConfigTest {
     }
 
     @Test
+    fun `event mode`() {
+        val block = """"event": {"switch": "input_boolean.event", "page": "/line?kiosk"}, """
+        val tablet = """"show_marker": true, "event_screen": true, "event_switch": true}"""
+        val site = good.replace("\"idle_return_seconds\": 30,", block + pfms)
+            .replace("\"show_marker\": true}", tablet)
+            .replace(""""cancel_timer": "timer.gate"""", """"cancel_timer": "timer.gate", "hold": "switch.gate"""")
+        val config = parse(site)
+        assertTrue(config.devices.getValue("Wall Tablet").run { eventScreen && eventSwitch && !pfms })
+        assertTrue(config.entityIds().containsAll(listOf("input_boolean.event", "switch.gate")))
+        val page = config.event!!.site(config.pfms!!)
+        assertEquals("https://pfms.example.com/line?kiosk", page.urlOf(page.pages.single()))
+        // Off unless the site and the tablet ask for it.
+        assertEquals(null, parse(good).event)
+        assertEquals(false, parse(good).devices.getValue("Wall Tablet").run { eventScreen || eventSwitch })
+        fun problem(text: String) = assertThrows(ConfigException::class.java) { parse(text) }.message!!
+        assertTrue(problem(good.replace("\"show_marker\": true}", tablet)).contains("event_screen needs the site's event block"))
+        assertTrue(problem(good.replace("\"idle_return_seconds\": 30,", "$block\"idle_return_seconds\": 30,")).contains("event needs the site's pfms block"))
+        assertTrue(problem(site.replace("input_boolean.event", "switch.event")).contains("event.switch"))
+        assertTrue(problem(site.replace("\"/line?kiosk\"", "\"line\"")).contains("event.page"))
+    }
+
+    @Test
     fun `up to five pfms pages, and every icon a config may name exists`() {
         fun site(n: Int) = PfmsConfig("https://pfms.example.com", List(n) { PfmsPage("Page $it", "/$it", PfmsPage.ICONS.first()) })
         site(5).validate()

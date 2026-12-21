@@ -3,12 +3,15 @@ package com.tomsawyerlabs.freshcoat.preview
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import com.tomsawyerlabs.freshcoat.config.CameraConfig
+import com.tomsawyerlabs.freshcoat.config.EventConfig
+import com.tomsawyerlabs.freshcoat.config.PfmsConfig
 import com.tomsawyerlabs.freshcoat.config.SiteConfig
 import com.tomsawyerlabs.freshcoat.ha.ConnectionState
 import com.tomsawyerlabs.freshcoat.ha.EntityState
 import com.tomsawyerlabs.freshcoat.ha.HaUser
 import com.tomsawyerlabs.freshcoat.ha.HomeAssistant
 import com.tomsawyerlabs.freshcoat.map.ShopMap
+import com.tomsawyerlabs.freshcoat.ui.EventScreen
 import com.tomsawyerlabs.freshcoat.ui.FreshCoatTheme
 import com.tomsawyerlabs.freshcoat.ui.MainScreen
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -205,7 +208,7 @@ private val warehouseHa = FakeHomeAssistant(warehouseStates)
 
 @Composable
 private fun Main(site: SiteConfig, states: Map<String, EntityState>, ha: HomeAssistant) =
-    MainScreen(site, states, ha, OkHttpClient(), onOpenLights = {}, showMarker = true, turnMap = true, lastTouch = 0L)
+    MainScreen(site, states, ha, OkHttpClient(), onOpenLights = {}, showMarker = true, turnMap = true, eventSwitch = site.event != null, lastTouch = 0L)
 
 @Preview(name = "Main, landscape", widthDp = 1280, heightDp = 800)
 @Composable
@@ -222,6 +225,20 @@ fun WarehouseLandscapePreview() = FreshCoatTheme { Main(warehouseConfig, warehou
 @Preview(name = "Warehouse, portrait", widthDp = 800, heightDp = 1280)
 @Composable
 fun WarehousePortraitPreview() = FreshCoatTheme { Main(warehouseConfig, warehouseStates, warehouseHa) }
+
+private val event = EventConfig("input_boolean.event_mode", "/line?kiosk")
+
+private val eventSite = warehouseConfig.copy(pfms = PfmsConfig("https://pfms.example.com", emptyList()), event = event)
+
+private val eventStates = warehouseStates + state(event.switch, "on")
+
+@Preview(name = "Warehouse with the event switch", widthDp = 1280, heightDp = 800)
+@Composable
+fun EventSwitchPreview() = FreshCoatTheme { Main(eventSite, eventStates, warehouseHa) }
+
+@Preview(name = "Event mode", widthDp = 1920, heightDp = 1080)
+@Composable
+fun EventScreenPreview() = FreshCoatTheme { EventScreen(eventSite, event, eventStates, warehouseHa, onStaff = {}) }
 
 @Preview(name = "Map, landscape", widthDp = 1280, heightDp = 800)
 @Composable

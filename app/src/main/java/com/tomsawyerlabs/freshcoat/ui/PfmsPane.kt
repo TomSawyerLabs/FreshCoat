@@ -175,9 +175,16 @@ private fun PfmsChoice(icon: ImageVector, label: String, selected: Boolean, onCl
     }
 }
 
-/** The opened pFMS pages, filling [modifier]; only the one [PfmsState.showing] is visible. */
+/**
+ * The opened pFMS pages, filling [modifier]; only the one [PfmsState.showing]
+ * is visible. [failedHint] is what to do about a page that didn't load.
+ */
 @Composable
-fun PfmsPages(state: PfmsState, modifier: Modifier = Modifier) {
+fun PfmsPages(
+    state: PfmsState,
+    modifier: Modifier = Modifier,
+    failedHint: String = "Check the Wi-Fi and the pFMS server, then try again.",
+) {
     val showing = state.showing
     BackHandler(enabled = showing != null && state.canGoBack[showing] == true) {
         showing?.let { state.views[it]?.goBack() }
@@ -196,7 +203,7 @@ fun PfmsPages(state: PfmsState, modifier: Modifier = Modifier) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text("${state.pfms.pages[showing].name} didn't load", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = Palette.text)
-                    Text("Check the Wi-Fi and the pFMS server, then try again.", color = Palette.text)
+                    Text(failedHint, color = Palette.text)
                     Text(message, color = Palette.textDim)
                     Button(onClick = { state.retry(showing) }) { Text("Try again") }
                 }
