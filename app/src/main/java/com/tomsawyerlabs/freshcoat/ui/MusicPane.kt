@@ -76,6 +76,13 @@ fun musicActive(state: EntityState?): Boolean =
 fun musicPlaying(state: EntityState?): Boolean = state?.state == "playing"
 
 /**
+ * Where to get the cover. `entity_picture` can be a URL on the player itself
+ * (HA's WiiM integration does this, with the speaker's own certificate);
+ * `entity_picture_local` is always HA's copy, when the player has one.
+ */
+fun artworkPath(attr: (String) -> String?): String? = attr("entity_picture_local") ?: attr("entity_picture")
+
+/**
  * What's playing, with previous / play-pause / next and the volume. In a
  * narrow column the buttons go under the title.
  */
@@ -90,7 +97,7 @@ fun NowPlaying(
     onStations: (() -> Unit)? = null,
 ) {
     fun attr(name: String) = state.attributes[name]?.jsonPrimitive?.contentOrNull
-    val art by rememberRemoteImage(http, attr("entity_picture")?.let { resolve(ha.baseUrl, it) }, maxPx = 256)
+    val art by rememberRemoteImage(http, artworkPath(::attr)?.let { resolve(ha.baseUrl, it) }, maxPx = 256)
     val playing = musicPlaying(state)
     val action = rememberAction<Unit>(ha, "Music", null)
     fun call(service: String, vararg extra: Pair<String, JsonPrimitive>) = action.run(
