@@ -66,13 +66,12 @@ The optional panels (leave a key out and that panel isn't shown):
 - `music` shows the player while it isn't idle. `lyrics_path` is optional:
   the JSON the [synced lyrics](https://community.home-assistant.io/t/universal-synced-lyrics-for-dashboards-appdaemon-lrclib/1000697)
   AppDaemon app writes under HA's `www/`; while the player plays, its lyrics
-  take the calendar's place. `presets` (optional) lists a WiiM or other
-  LinkPlay player's presets as
+  take the calendar's place. `presets` (optional) lists the presets of a
+  player from HA's WiiM integration as
   `{"number": 1, "name": "Radio", "image": "https://…"}` (`image` is optional
-  cover art). Use the preset numbers from the WiiM or LinkPlay app, since HA
-  doesn't expose them. When `presets` is set, "Play music" (or the playlist
+  cover art). Use the preset numbers from the WiiM app. When `presets` is set, "Play music" (or the playlist
   button beside the controls) opens a picker, and tapping a tile calls
-  `linkplay.play_preset`.
+  `media_player.play_media` with the preset's number.
 
 `warehouse_map` (optional) puts a to-scale, top-down map of the building on
 the main screen, the same shape as ops's `warehouse-map-card` config less

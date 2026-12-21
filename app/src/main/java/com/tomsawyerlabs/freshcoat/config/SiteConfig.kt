@@ -372,8 +372,8 @@ data class MusicConfig(
     @SerialName("lyrics_path") val lyricsPath: String? = null,
     /**
      * The player's presets, offered in a picker and played with
-     * `linkplay.play_preset` (WiiM and other LinkPlay players). HA doesn't
-     * list them, so they're named here, as in the WiiM app.
+     * `media_player.play_media`, which takes a preset number on players from
+     * HA's WiiM integration. They're named here, as in the WiiM app.
      */
     val presets: List<MusicPreset> = emptyList(),
 )

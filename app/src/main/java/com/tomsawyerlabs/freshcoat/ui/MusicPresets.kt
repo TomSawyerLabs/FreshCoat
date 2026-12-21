@@ -60,11 +60,12 @@ class MusicStations(private val config: MusicConfig, val action: ActionState<Int
     fun play(preset: MusicPreset) {
         action.run(
             preset.number,
-            "linkplay",
-            "play_preset",
+            "media_player",
+            "play_media",
             buildJsonObject {
                 put("entity_id", JsonPrimitive(config.player))
-                put("preset_number", JsonPrimitive(preset.number))
+                put("media_content_type", JsonPrimitive("music"))
+                put("media_content_id", JsonPrimitive(preset.number.toString()))
             },
         )
         open = false
