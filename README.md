@@ -87,17 +87,17 @@ pages a tablet can switch to:
 ```json
 "pfms": {"url": "https://pfms.example.com", "pages": [
   {"name": "Match", "path": "/match", "icon": "flag-checkered"},
-  {"name": "CSA", "path": "/csa", "icon": "lan-check"},
-  {"name": "Status", "path": "/overview", "icon": "view-dashboard"}
+  {"name": "Queue", "path": "/queue", "icon": "human-queue"},
+  {"name": "CSA", "path": "/csa", "icon": "lan-check"}
 ]}
 ```
 
-`url` must be an HTTPS origin with no path. Define up to four `pages`, each
+`url` must be an HTTPS origin with no path. Define up to five `pages`, each
 with a `path` starting with `/` and an `icon` of `flag-checkered`,
-`lan-check`, or `view-dashboard`. Links to other origins don't open. Tapping
-the active page returns to its `path`; the tablet's Back button navigates
-within the page. A tablet with `pfms` set and no `pfms` block here is a
-config error.
+`human-queue`, `lan-check`, `test-tube`, or `text-box-outline`. Links to
+other origins don't open. Tapping the active page returns to its `path`; the
+tablet's Back button navigates within the page. A tablet with `pfms` set and
+no `pfms` block here is a config error.
 
 A build rejects a config key it doesn't know, so add a new key to the config
 only after every tablet has updated to a build that reads it.

@@ -2,6 +2,7 @@ package com.tomsawyerlabs.freshcoat.config
 
 import com.tomsawyerlabs.freshcoat.Fixtures
 import com.tomsawyerlabs.freshcoat.lights.PinFixture
+import com.tomsawyerlabs.freshcoat.ui.Mdi
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -117,6 +118,14 @@ class SiteConfigTest {
         assertThrows(ConfigException::class.java) { parse(withPfms.replace("\"/csa\"", "\"csa\"")) }
         assertThrows(ConfigException::class.java) { parse(withPfms.replace("lan-check", "lan")) }
         assertThrows(ConfigException::class.java) { parse(withPfms.replace("\"pages\": [", "\"pages\": [], \"x\": [")) }
+    }
+
+    @Test
+    fun `up to five pfms pages, and every icon a config may name exists`() {
+        fun site(n: Int) = PfmsConfig("https://pfms.example.com", List(n) { PfmsPage("Page $it", "/$it", PfmsPage.ICONS.first()) })
+        site(5).validate()
+        assertThrows(IllegalArgumentException::class.java) { site(6).validate() }
+        PfmsPage.ICONS.forEach { assertEquals(it, Mdi.named(it).name) }
     }
 
     @Test

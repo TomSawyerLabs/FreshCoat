@@ -208,8 +208,8 @@ data class PfmsConfig(
         if (u.port != -1) u.port else if (u.scheme.equals("https", ignoreCase = true)) 443 else 80
 
     companion object {
-        /** With the HA screen, five destinations: as many as a navigation bar holds. */
-        const val MAX_PAGES = 4
+        /** With Home, six choices: one row of the switcher on an 800 dp wide screen. */
+        const val MAX_PAGES = 5
     }
 }
 
@@ -223,7 +223,7 @@ data class PfmsPage(
     val icon: String,
 ) {
     companion object {
-        val ICONS = setOf("flag-checkered", "lan-check", "view-dashboard")
+        val ICONS = setOf("flag-checkered", "human-queue", "lan-check", "test-tube", "text-box-outline")
     }
 }
 
