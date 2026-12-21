@@ -8,12 +8,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -402,11 +404,18 @@ private fun Tile(
         contentAlignment = Alignment.Center,
     ) {
         // As big as the Lovelace button-card drew it: 40% of the tile's width,
-        // leaving room below for the text.
+        // or less in a short tile: the text gets its room first (the weight).
         val iconSize = minOf(maxWidth * 0.4f, maxHeight * 0.4f)
+        // "Bathroom Unlocked" stays on one line.
+        val titleSize = if (maxWidth < 270.dp) 24.sp else 28.sp
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Icon(icon, contentDescription = null, tint = Palette.icon, modifier = Modifier.size(iconSize))
-            Text(title, fontSize = 28.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = Palette.icon,
+                modifier = Modifier.weight(1f, fill = false).sizeIn(maxWidth = iconSize, maxHeight = iconSize).aspectRatio(1f),
+            )
+            Text(title, fontSize = titleSize, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
             if (detail != null) Text(detail, fontSize = 20.sp, textAlign = TextAlign.Center)
             if (error != null) {
                 Text(error, fontSize = 14.sp, color = Palette.error, textAlign = TextAlign.Center)
