@@ -117,6 +117,10 @@ give each tablet its own non-admin HA user. Each sets `kiosk`,
 - `show_printers` (default `true`): `false` hides the 3D printers on the
   warehouse map.
 - `pfms` (default `false`): `true` adds navigation to the `pfms` pages.
+- `wireless_debugging` (default `false`): `true` keeps Android's Wireless
+  debugging on, so a paired computer can still reach the tablet with `adb`
+  after a restart or a Wi-Fi drop. Needs Android 11 or newer and Device
+  Owner; see [Keeping wireless adb on](#keeping-wireless-adb-on).
 
 The admin PIN's hash: `bun scripts/pin-hash.ts`, type the PIN, paste the
 output into `admin.pin_hash`.
@@ -155,6 +159,21 @@ admin can restart it from the admin panel.
 
 FreshCoat can't be uninstalled while it's Device Owner. To take a tablet
 out of service, factory reset it.
+
+### Keeping wireless adb on
+
+Android turns Wireless debugging off when the tablet loses Wi-Fi or moves to
+another access point. With `wireless_debugging` set to `true`, FreshCoat
+turns it back on. You still need to do two things on the tablet:
+
+- **Trust each access point.** Android trusts each BSSID separately, so one
+  physical access point can prompt more than once (2.4 and 5 GHz). On an
+  untrusted one, Android prompts on screen and turns Wireless debugging back
+  off. Check **Always allow on this network**, then tap **Allow**. Until you
+  do, FreshCoat tries again once an hour and whenever the tablet reconnects.
+- **Keep the pairing.** Android forgets a computer that hasn't connected for
+  7 days. To stop that, turn on **Disable adb authorization timeout** in
+  Developer options.
 
 ## Updates
 

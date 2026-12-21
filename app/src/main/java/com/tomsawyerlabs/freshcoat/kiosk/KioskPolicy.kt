@@ -83,6 +83,12 @@ class KioskPolicy(private val context: Context) {
         Log.i(TAG, "locked again")
     }
 
+    /** See [WirelessDebugging]. */
+    fun turnOnWirelessDebugging() {
+        check(isDeviceOwner) { "turnOnWirelessDebugging needs Device Owner" }
+        dpm.setGlobalSetting(admin, WirelessDebugging.SETTING, "1")
+    }
+
     fun reboot() {
         check(isDeviceOwner) { "reboot needs Device Owner" }
         dpm.reboot(admin)

@@ -164,6 +164,8 @@ data class DeviceProfile(
     @SerialName("show_printers") val showPrinters: Boolean = true,
     /** Offer the site's [SiteConfig.pfms] pages beside the HA screen. */
     val pfms: Boolean = false,
+    /** Keep Android's Wireless debugging on. Needs Android 11 and Device Owner. */
+    @SerialName("wireless_debugging") val wirelessDebugging: Boolean = false,
 )
 
 /**

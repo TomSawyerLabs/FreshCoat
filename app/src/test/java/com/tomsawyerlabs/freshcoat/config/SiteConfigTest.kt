@@ -152,6 +152,13 @@ class SiteConfigTest {
     }
 
     @Test
+    fun `wireless_debugging is off unless the tablet asks for it`() {
+        assertEquals(false, parse(good).devices.getValue("Wall Tablet").wirelessDebugging)
+        val on = good.replace("\"show_marker\": true}", "\"show_marker\": true, \"wireless_debugging\": true}")
+        assertTrue(parse(on).devices.getValue("Wall Tablet").wirelessDebugging)
+    }
+
+    @Test
     fun `music presets`() {
         val all = good.replace("\"idle_return_seconds\": 30,", panels)
         val presets = "\"lyrics_path\": \"/local/lyrics.json\", \"presets\": [" +
