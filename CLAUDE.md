@@ -41,5 +41,7 @@ To see the UI without a tablet or Home Assistant, render the debug previews
 ```sh
 android preview list --build-working-dir=app
 android preview render --build-working-dir=app -o <dir> --fqn=<name from list>
-``` On Windows, wrap Gradle runs in the compute
-budget (`srmctl run --slots 4 --low ...`) with `--max-workers=4`.
+```
+
+On Windows, wrap Gradle runs in the compute budget
+(`srmctl run --slots 4 --low ...`) with `--max-workers=4`.
