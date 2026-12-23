@@ -54,7 +54,7 @@ internal fun gateHeldElsewhere(gate: GateConfig, states: Map<String, EntityState
     gate.hold != null && states[gate.hold]?.state == "on" && states[gate.cancelTimer]?.state == "idle"
 
 /**
- * What teams get during an event: the queue, the gate and bathroom buttons,
+ * What teams get during an event: the queue, the time, the gate and bathroom buttons,
  * and a way in for staff. The gate button hides while something else holds
  * the gate open.
  */
@@ -91,6 +91,7 @@ fun EventScreen(
         if (maxWidth > maxHeight) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 Column(Modifier.width(SIDE_WIDTH).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                    ClockPane(Modifier.fillMaxWidth())
                     if (!hideGate) GateTile(config, states, ha, Modifier.weight(1f).fillMaxWidth())
                     BathroomTile(config, states, ha, Modifier.weight(1f).fillMaxWidth())
                     StaffButton(onStaff)
@@ -99,6 +100,7 @@ fun EventScreen(
             }
         } else {
             Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                ClockPane(Modifier.fillMaxWidth())
                 PfmsPages(page, Modifier.weight(1f).fillMaxWidth(), FAILED_HINT)
                 Row(Modifier.fillMaxWidth().height(180.dp), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     if (!hideGate) GateTile(config, states, ha, Modifier.weight(1f).fillMaxHeight())

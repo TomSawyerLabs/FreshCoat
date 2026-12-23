@@ -46,7 +46,7 @@ import kotlinx.serialization.json.buildJsonObject
 import okhttp3.OkHttpClient
 
 /**
- * The door's main screen: the four big buttons, the cameras, the weather,
+ * The door's main screen: the time, the four big buttons, the cameras, the weather,
  * the calendar or what's playing, and the thermostats. Landscape is three
  * columns; portrait stacks them and scrolls. Panels the config leaves out
  * aren't shown. With a warehouse map in the config, the map is the middle of
@@ -124,6 +124,7 @@ fun MainScreen(
         if (maxWidth > maxHeight) {
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                    ClockPane(Modifier.fillMaxWidth())
                     tiles(Modifier.weight(1f).fillMaxWidth())
                     eventRow()
                     cameras(Modifier.fillMaxWidth())
@@ -142,6 +143,7 @@ fun MainScreen(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(gap),
             ) {
+                ClockPane(Modifier.fillMaxWidth())
                 tiles(Modifier.height(h * 0.4f).fillMaxWidth())
                 eventRow()
                 cameras(Modifier.fillMaxWidth())
@@ -159,7 +161,7 @@ fun MainScreen(
 }
 
 /**
- * The warehouse map in the middle, as big as the height allows; the gate,
+ * The warehouse map in the middle, as big as the height allows; the time, the gate,
  * bathroom and lockup buttons and the weather on its left; the camera, what's
  * playing, and the lyrics or calendar on its right. Portrait puts the map on
  * top and the rest under it.
@@ -224,6 +226,7 @@ private fun WarehouseScreen(
             val mapWidth = minOf(maxHeight * aspect, maxWidth - (sideMin + gap) * 2)
             Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
+                    ClockPane(Modifier.fillMaxWidth())
                     buttons(Modifier.weight(1f).fillMaxWidth())
                     eventRow()
                     config.weather?.let { WeatherPane(it, states[it.entity], ha, Modifier.fillMaxWidth()) }
@@ -238,6 +241,7 @@ private fun WarehouseScreen(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(gap),
             ) {
+                ClockPane(Modifier.fillMaxWidth())
                 mapView(Modifier.fillMaxWidth().height(minOf(w / aspect, h * 0.7f)))
                 Row(Modifier.fillMaxWidth().height(h * 0.15f), horizontalArrangement = Arrangement.spacedBy(gap)) {
                     GateTile(config, states, ha, Modifier.weight(1f).fillMaxHeight())

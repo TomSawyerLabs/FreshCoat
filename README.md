@@ -5,7 +5,8 @@ the HA Companion app and a Lovelace dashboard with a native Android app
 (Kotlin + Jetpack Compose) that talks to HA's WebSocket API directly, and
 locks the tablet down as a kiosk.
 
-- **Main screen:** Gate, Bathroom, Lockup and All Lights; the live cameras;
+- **Main screen:** the time and date; Gate, Bathroom, Lockup and All Lights;
+  the live cameras;
   the weather and forecast; a calendar, or what's playing with synced
   lyrics; and the thermostats. With a `warehouse_map`, the map takes the
   middle instead: the whole building to scale, with the lights, heat pumps,
