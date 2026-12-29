@@ -2,6 +2,7 @@ package com.tomsawyerlabs.freshcoat.map
 
 import com.tomsawyerlabs.freshcoat.config.WarehouseMapConfig
 import com.tomsawyerlabs.freshcoat.config.WarehouseMapConfig.Wall
+import kotlin.math.abs
 
 /**
  * Floor feet to drawing units for the warehouse map, turned by [rotation]
@@ -73,6 +74,33 @@ class WarehouseGeometry(val config: WarehouseMapConfig, val rotation: Int) {
         else -> anchor
     }
 
+    /**
+     * Where to centre a label reaching [halfFt] either side of its middle, just
+     * outside the wall nearest the floor point ([x], [y]): beside that point,
+     * or as near as it can be without covering a swing door or passing a
+     * corner. It reads along the wall, so it turns at the screen's left and
+     * right edges.
+     */
+    fun labelOutside(x: Double, y: Double, halfFt: Double): OutsideLabel {
+        val wall = mapOf(Wall.North to d - y, Wall.East to w - x, Wall.South to y, Wall.West to x).minBy { it.value }.key
+        val northSouth = wall == Wall.North || wall == Wall.South
+        val length = if (northSouth) w else d
+        val wanted = (if (northSouth) x else y).coerceIn(minOf(halfFt, length / 2), maxOf(length - halfFt, length / 2))
+        val doors = config.swingDoors.filter { WarehouseMapConfig.wall(it.wall) == wall }.map { door ->
+            val sign = if (door.toward == "north" || door.toward == "east") 1 else -1
+            val closed = door.hingeFt + sign * door.widthFt
+            minOf(door.hingeFt, closed) to maxOf(door.hingeFt, closed)
+        }
+        val along = doors.flatMap { (from, to) -> listOf(from - halfFt, to + halfFt) }
+            .filter { it >= halfFt && it <= length - halfFt }
+            .plus(wanted)
+            .filter { at -> doors.none { (from, to) -> at + halfFt > from + EPS_FT && at - halfFt < to - EPS_FT } }
+            .minByOrNull { abs(it - wanted) }
+            ?: wanted
+        val (fx, fy) = onWall(wall, along, OUTSIDE_LABEL_FT)
+        return OutsideLabel(p(fx, fy), if (beside(wall)) -90f else 0f)
+    }
+
     /** The box of a chip outside [wall], centred [along] ft along it. Chips never turn. */
     fun chipBox(wall: Wall, along: Double, widthFt: Double, heightFt: Double): Chip {
         val (fx, fy) = onWall(wall, along)
@@ -104,6 +132,9 @@ class WarehouseGeometry(val config: WarehouseMapConfig, val rotation: Int) {
 
     enum class Anchor { Start, Middle, End }
 
+    /** A label's centre, and the degrees it is turned. */
+    data class OutsideLabel(val at: Pt, val rotateDeg: Float)
+
     data class Pt(val x: Double, val y: Double)
 
     data class Box(val left: Double, val top: Double, val right: Double, val bottom: Double) {
@@ -129,6 +160,11 @@ class WarehouseGeometry(val config: WarehouseMapConfig, val rotation: Int) {
     companion object {
         /** Drawing units per foot. */
         const val S = 10.0
+
+        /** From the wall to the middle of a label outside it. */
+        const val OUTSIDE_LABEL_FT = 1.2
+        private const val EPS_FT = 1e-6
+
         const val CHIP_W_FT = 18.0
         const val CHIP_H_FT = 12.0
         const val ALL_LIGHTS_H_FT = 8.0

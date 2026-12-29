@@ -82,6 +82,7 @@ private enum class Font(val units: Float, private val pick: () -> Color, val wei
 private const val LINE_UNITS = 16f
 private const val LABEL_FT_PER_CHAR = 0.8
 private const val GRID_LABEL_IN_FT = 1.0
+private const val HERE_LABEL_GAP_FT = 0.5
 private const val DOOR_LABEL_HALF_UNITS = 62.0
 private const val DOOR_LABEL_INSET_UNITS = 10.0
 private val DESK_QUARTERS = mapOf("ne" to (1 to 1), "nw" to (-1 to 1), "sw" to (-1 to -1), "se" to (1 to -1))
@@ -107,14 +108,19 @@ private class Pen(val scope: DrawScope, val geo: WarehouseGeometry, val scale: F
         if (stroke != null) scope.drawRoundRect(stroke, tl, size, r, Stroke(width * scale, pathEffect = dash?.let { dash(it.first, it.second) }))
     }
 
+    private fun style(font: Font, color: Color?) = TextStyle(
+        color = (color ?: font.color).let { it.copy(alpha = it.alpha * font.alpha) },
+        fontSize = (font.units * scale / scope.density / scope.fontScale).sp,
+        fontWeight = font.weight,
+    )
+
+    /** How wide one line of text is drawn, in ft. */
+    fun widthFt(line: String, font: Font): Double = measurer.measure(line, style(font, null)).size.width / scale / S
+
     /** Text centred vertically on [at]; lines [LINE_UNITS] apart. */
     fun text(content: String, at: Pt, font: Font, anchor: Anchor = Anchor.Middle, color: Color? = null, rotateDeg: Float = 0f) {
         if (content.isEmpty()) return
-        val style = TextStyle(
-            color = (color ?: font.color).let { it.copy(alpha = it.alpha * font.alpha) },
-            fontSize = (font.units * scale / scope.density / scope.fontScale).sp,
-            fontWeight = font.weight,
-        )
+        val style = style(font, color)
         val lines = content.split('\n')
         val c = o(at)
         val draw: DrawScope.() -> Unit = {
@@ -419,6 +425,7 @@ fun DrawScope.drawWarehouseLive(
             "open" -> pen.line(MapColors.error, 3f, h, to, cap = StrokeCap.Round)
             else -> pen.line(MapColors.error, 3f, h, to, 3f to 4f, StrokeCap.Round)
         }
+        if (door.name.isEmpty()) continue
         val inside = geo.onWall(wall, door.hingeFt + sign * door.widthFt / 2, -2.2)
         val l = geo.p(inside.first, inside.second)
         // Near a corner, keep the label inside the building.
@@ -626,7 +633,9 @@ fun DrawScope.drawWarehouseLive(
     val here = c.here
     if (here != null && overlay.showMarker) {
         drawCircle(MapColors.primary, 9f * scale, pen.of(here.xFt, here.yFt))
-        pen.floorText(here.label, here.xFt - if (geo.quarter) 3.0 else 0.9, here.yFt, Font.Marker, Anchor.End)
+        // Outside the building, where the lights and the field can't cover it.
+        val label = geo.labelOutside(here.xFt, here.yFt, pen.widthFt(here.label, Font.Marker) / 2 + HERE_LABEL_GAP_FT)
+        pen.text(here.label, label.at, Font.Marker, rotateDeg = label.rotateDeg)
     }
 }
 

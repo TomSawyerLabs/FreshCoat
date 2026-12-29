@@ -165,4 +165,32 @@ class WarehouseMapTest {
         assertEquals(Action.Step("climate.nw", "NW", 1, false), sc.hitAt(px, py))
         assertTrue(cl.minus.bottom < cl.follow!!.top)
     }
+
+    private fun withDoor(rotation: Int, door: String) =
+        parse(json(rotation, extra = ", \"swing_doors\": [$door]")).also { it.validate() }.let { WarehouseGeometry(it, rotation) }
+
+    private val eastDoor = """{"entity": "binary_sensor.door", "wall": "east", "hinge_ft": 34, "toward": "south", "width_ft": 3}"""
+
+    @Test
+    fun `a label goes outside the nearest wall, beside its point`() {
+        val geo = WarehouseGeometry(parse(json(90)), 90)
+        // East is up: above the building, level with y 20.
+        val label = geo.labelOutside(98.0, 20.0, 4.0)
+        assertEquals(geo.p(100 + WarehouseGeometry.OUTSIDE_LABEL_FT, 20.0), label.at)
+        assertEquals(0f, label.rotateDeg)
+        // Unturned, east is the right edge, so it reads up the wall.
+        assertEquals(-90f, WarehouseGeometry(parse(json()), 0).labelOutside(98.0, 20.0, 4.0).rotateDeg)
+    }
+
+    @Test
+    fun `a label outside a wall keeps clear of a door and the corners`() {
+        val out = 100 + WarehouseGeometry.OUTSIDE_LABEL_FT
+        val geo = withDoor(90, eastDoor)
+        // The door is at y 31 to 34. North of it there isn't room before the corner at 40.
+        assertEquals(geo.p(out, 27.0), geo.labelOutside(98.0, 32.0, 4.0).at)
+        assertEquals(geo.p(out, 27.0), geo.labelOutside(98.0, 29.0, 4.0).at)
+        assertEquals(geo.p(out, 20.0), geo.labelOutside(98.0, 20.0, 4.0).at)
+        assertEquals(geo.p(out, 4.0), geo.labelOutside(99.5, 1.0, 4.0).at)
+    }
+
 }

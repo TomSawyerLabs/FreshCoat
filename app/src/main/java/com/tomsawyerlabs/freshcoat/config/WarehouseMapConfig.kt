@@ -41,7 +41,7 @@ data class WarehouseMapConfig(
     val labels: List<Label> = emptyList(),
     val printers: Printers? = null,
     val field: ShopMapConfig.Field? = null,
-    /** "You are here", drawn on tablets whose profile has `show_marker`. */
+    /** "You are here", on tablets whose profile has `show_marker`: a dot, with its label outside the nearest wall. */
     val here: Here? = null,
 ) {
     @Serializable
@@ -123,7 +123,8 @@ data class WarehouseMapConfig(
     @Serializable
     data class SwingDoor(
         val entity: String,
-        val name: String,
+        /** Written beside the door with its state. Empty: no label, though the door is still drawn red while open. */
+        val name: String = "",
         val wall: String,
         @SerialName("hinge_ft") val hingeFt: Double,
         /** Along the wall, from the hinge to the free edge when closed. */

@@ -83,7 +83,9 @@ Its shape is [`WarehouseMapConfig`](app/src/main/java/com/tomsawyerlabs/freshcoa
 Tap a T's bar to toggle it and its stem to step On → Half → Off; tap a heat
 pump's ± to change its setpoint (taps collect into one call), or the chip
 for its full controls. A unit that is off refuses ± and fan changes, since
-an LG unit given either turns itself on.
+an LG unit given either turns itself on. "You are here" (`here`) is
+a dot, with its label outside the nearest wall, clear of any swing door. Leave
+out a swing door's `name` to draw it without a label.
 
 `pfms` (optional) configures a practice field management system and the
 pages a tablet can switch to:
