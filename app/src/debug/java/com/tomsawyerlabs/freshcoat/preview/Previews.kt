@@ -14,6 +14,8 @@ import com.tomsawyerlabs.freshcoat.map.ShopMap
 import com.tomsawyerlabs.freshcoat.ui.EventScreen
 import com.tomsawyerlabs.freshcoat.ui.FreshCoatTheme
 import com.tomsawyerlabs.freshcoat.ui.MainScreen
+import com.tomsawyerlabs.freshcoat.ui.Outage
+import com.tomsawyerlabs.freshcoat.ui.OutageScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.Json
@@ -239,6 +241,12 @@ fun EventSwitchPreview() = FreshCoatTheme { Main(eventSite, eventStates, warehou
 @Preview(name = "Event mode", widthDp = 1920, heightDp = 1080)
 @Composable
 fun EventScreenPreview() = FreshCoatTheme { EventScreen(eventSite, event, eventStates, warehouseHa, onStaff = {}) }
+
+@Preview(name = "Can't find Home Assistant", widthDp = 1280, heightDp = 800)
+@Composable
+fun OutagePreview() = FreshCoatTheme {
+    OutageScreen(Outage("Can't find Home Assistant", "This tablet is on a network, but looking up ha.example.com (DNS) fails.", "Unable to resolve host \"ha.example.com\"", fixableHere = true), onAdmin = {})
+}
 
 @Preview(name = "Map, landscape", widthDp = 1280, heightDp = 800)
 @Composable

@@ -48,6 +48,10 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
 
+            override fun openWifiSettings() {
+                startActivity(Intent(Settings.ACTION_WIFI_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+
             override fun reboot() = app.kiosk.reboot()
         }
         setContent {
@@ -61,6 +65,12 @@ class MainActivity : ComponentActivity() {
                     .collect { (s, admin) -> applyPolicy(s, admin != null) }
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // The tablet may have slept, and lost its connection without noticing.
+        app.controller.checkConnection()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -93,7 +103,7 @@ class MainActivity : ComponentActivity() {
 
     private fun applyPolicy(state: AppState, adminUnlocked: Boolean) {
         val kiosk = app.kiosk
-        val profile = (state as? AppState.Ready)?.profile
+        val profile = if (state is AppState.SignedOut) null else app.controller.access?.profile
         if (profile?.keepScreenOn == true) {
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {

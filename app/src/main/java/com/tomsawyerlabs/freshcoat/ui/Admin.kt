@@ -93,11 +93,14 @@ fun PinPad(check: suspend (String) -> Boolean, onCancel: () -> Unit) {
 @Composable
 fun AdminPanel(
     deviceName: String,
-    userName: String,
+    /** Null until HA has said. */
+    userName: String?,
     versionName: String,
     versionCode: Long,
     deviceOwner: Boolean,
-    updateStatus: String,
+    /** Null while there's no config to say where updates come from. */
+    updateStatus: String?,
+    onOpenWifiSettings: () -> Unit,
     onOpenSettings: () -> Unit,
     onCheckUpdate: () -> Unit,
     onReloadConfig: () -> Unit,
@@ -109,12 +112,15 @@ fun AdminPanel(
     var confirmReboot by remember { mutableStateOf(false) }
     Overlay {
         Text("Admin", fontSize = 24.sp, fontWeight = FontWeight.Bold)
-        Text("$deviceName · signed in as $userName", color = Palette.textDim)
+        Text(if (userName == null) deviceName else "$deviceName · signed in as $userName", color = Palette.textDim)
         Text("FreshCoat $versionName (build $versionCode)", color = Palette.textDim)
         Text(if (deviceOwner) "Device Owner: yes" else "Device Owner: no, so not locked down", color = Palette.textDim)
-        Text(updateStatus, color = Palette.textDim)
+        if (updateStatus != null) Text(updateStatus, color = Palette.textDim)
+        Button(onClick = onOpenWifiSettings, modifier = Modifier.fillMaxWidth()) { Text("Wi-Fi settings") }
         Button(onClick = onOpenSettings, modifier = Modifier.fillMaxWidth()) { Text("Android settings") }
-        Button(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth()) { Text("Check for an update now") }
+        if (updateStatus != null) {
+            Button(onClick = onCheckUpdate, modifier = Modifier.fillMaxWidth()) { Text("Check for an update now") }
+        }
         Button(onClick = onReloadConfig, modifier = Modifier.fillMaxWidth()) { Text("Reload config from Home Assistant") }
         if (deviceOwner) {
             if (confirmReboot) {

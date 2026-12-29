@@ -6,6 +6,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +22,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,8 +35,6 @@ import androidx.compose.ui.unit.sp
 import com.tomsawyerlabs.freshcoat.AppController
 import com.tomsawyerlabs.freshcoat.AppState
 import com.tomsawyerlabs.freshcoat.config.SiteConfig
-import com.tomsawyerlabs.freshcoat.ha.ConnectionState
-import com.tomsawyerlabs.freshcoat.ha.HomeAssistant
 import com.tomsawyerlabs.freshcoat.map.ShopMap
 import com.tomsawyerlabs.freshcoat.update.UpdateState
 import kotlinx.coroutines.delay
@@ -54,19 +54,27 @@ interface Host {
 
     fun openSettings()
 
+    fun openWifiSettings()
+
     fun reboot()
 }
 
 @Composable
 fun Root(controller: AppController, host: Host) {
     val state by controller.state.collectAsState()
+    var askingPin by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         when (val s = state) {
             AppState.Starting -> Centered("Starting…")
             is AppState.SignedOut -> LoginScreen(controller, s.message, host.suggestedHaUrl)
-            is AppState.Loading -> Column(Modifier.fillMaxSize()) {
-                ConnectionBanner(s.ha)
-                Centered("Loading the config from Home Assistant…")
+            is AppState.Loading -> {
+                val networkUp by controller.networkUp.collectAsState()
+                val outage = rememberOutage(s.ha, networkUp)
+                if (outage == null) {
+                    Centered("Connecting to Home Assistant…")
+                } else {
+                    OutageScreen(outage, onAdmin = if (controller.access == null) null else ({ askingPin = true }))
+                }
             }
             is AppState.Broken -> Column(
                 Modifier.fillMaxSize().padding(32.dp),
@@ -81,18 +89,21 @@ fun Root(controller: AppController, host: Host) {
                     OutlinedButton(onClick = controller::signOut) { Text("Sign out") }
                 }
             }
-            is AppState.Ready -> Ready(controller, s, host)
+            is AppState.Ready -> Ready(controller, s, host, onAdmin = { askingPin = true })
+        }
+        if (state !is AppState.SignedOut && controller.access != null) {
+            AdminAccess(controller, state as? AppState.Ready, host, askingPin) { askingPin = it }
         }
     }
 }
 
 @Composable
-private fun Ready(controller: AppController, ready: AppState.Ready, host: Host) {
+private fun Ready(controller: AppController, ready: AppState.Ready, host: Host, onAdmin: () -> Unit) {
     val states by ready.ha.states.collectAsState()
     val lastTouch by controller.lastTouch.collectAsState()
-    val adminUntil by controller.adminUntil.collectAsState()
+    val networkUp by controller.networkUp.collectAsState()
+    val outage = rememberOutage(ready.ha, networkUp)
     var screen by remember { mutableStateOf(Screen.Main) }
-    var askingPin by remember { mutableStateOf(false) }
     val config = remember(ready.config, ready.profile) { ready.config.forDevice(ready.profile) }
     val pfms = config.pfms?.takeIf { ready.profile.pfms }?.let { remember(it) { PfmsState(it) } }
 
@@ -129,11 +140,14 @@ private fun Ready(controller: AppController, ready: AppState.Ready, host: Host) 
                 ShopMap(config.shopMap, states, ready.ha, ready.profile.showMarker, Modifier.weight(1f).fillMaxWidth().padding(8.dp))
             }
         }
+        // With a network, only what needs HA is covered: the pFMS pages have their own server.
+        if (outage != null && networkUp) OutageScreen(outage, onAdmin)
     }
 
     Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize()) {
-        ConnectionBanner(ready.ha)
+        val showingPfms = (event != null && eventOn && !staff) || pfms?.showing != null
+        if (outage != null && networkUp && showingPfms) Banner(outage.title)
         if (ready.profile.kiosk && !host.isDeviceOwner) {
             Banner("Not Device Owner, so this tablet isn't locked down. See the setup steps in the FreshCoat README.")
         }
@@ -147,11 +161,7 @@ private fun Ready(controller: AppController, ready: AppState.Ready, host: Host) 
         }
     }
 
-    EscapeHatch(Modifier.align(Alignment.TopStart)) { askingPin = true }
-
-    if (askingPin && adminUntil == null) {
-        PinPad(check = { pin -> controller.tryUnlock(pin).also { if (it) askingPin = false } }, onCancel = { askingPin = false })
-    }
+    if (outage != null && !networkUp) OutageScreen(outage, onAdmin)
     if (askingStaffPin) {
         PinPad(
             check = { pin ->
@@ -165,24 +175,34 @@ private fun Ready(controller: AppController, ready: AppState.Ready, host: Host) 
             onCancel = { askingStaffPin = false },
         )
     }
-    if (adminUntil != null) {
-        val update by ready.updater.state.collectAsState()
-        val scope = androidx.compose.runtime.rememberCoroutineScope()
+    }
+}
+
+/** The way out of the kiosk: the escape hatch, the PIN pad, and what the PIN opens. Works without HA ([ready] is null). */
+@Composable
+private fun BoxScope.AdminAccess(controller: AppController, ready: AppState.Ready?, host: Host, askingPin: Boolean, onAskPin: (Boolean) -> Unit) {
+    val adminUntil by controller.adminUntil.collectAsState()
+    EscapeHatch(Modifier.align(Alignment.TopStart)) { onAskPin(true) }
+    if (adminUntil == null) {
+        if (askingPin) PinPad(check = { pin -> controller.tryUnlock(pin).also { if (it) onAskPin(false) } }, onCancel = { onAskPin(false) })
+    } else {
+        val update = ready?.updater?.state?.collectAsState()?.value
+        val scope = rememberCoroutineScope()
         AdminPanel(
-            deviceName = ready.profile.name,
-            userName = ready.user.name,
+            deviceName = controller.access?.profile?.name.orEmpty(),
+            userName = ready?.user?.name,
             versionName = host.versionName,
             versionCode = host.versionCode,
             deviceOwner = host.isDeviceOwner,
-            updateStatus = updateText(update),
+            updateStatus = update?.let(::updateText),
+            onOpenWifiSettings = host::openWifiSettings,
             onOpenSettings = host::openSettings,
-            onCheckUpdate = { scope.launch { ready.updater.check() } },
+            onCheckUpdate = { scope.launch { ready?.updater?.check() } },
             onReloadConfig = controller::reloadConfig,
             onReboot = host::reboot,
             onSignOut = controller::signOut,
             onLock = controller::relock,
         )
-    }
     }
 }
 
@@ -211,17 +231,6 @@ private fun EscapeHatch(modifier: Modifier, onTrigger: () -> Unit) {
 }
 
 private const val HATCH_HOLD_MS = 5_000L
-
-@Composable
-private fun ConnectionBanner(ha: HomeAssistant) {
-    val connection by ha.connection.collectAsState()
-    when (val c = connection) {
-        ConnectionState.Connected -> Unit
-        ConnectionState.Connecting -> Banner("Connecting to Home Assistant…")
-        is ConnectionState.Disconnected -> Banner("Reconnecting to Home Assistant… (${c.reason})")
-        is ConnectionState.AuthFailed -> Banner("Home Assistant refused the login: ${c.reason}")
-    }
-}
 
 @Composable
 private fun Banner(text: String) {

@@ -61,13 +61,13 @@ sealed interface ConnectionState {
 
     data object Connected : ConnectionState
 
-    /** Lost or not yet made; retrying. [reason] is for the status line. */
-    data class Disconnected(val reason: String) : ConnectionState
+    /** Lost or not yet made; retrying. [reason] is the error as it came; [noSuchHost]: HA's name didn't resolve. */
+    data class Disconnected(val reason: String, val noSuchHost: Boolean = false) : ConnectionState
 
     /** HA refused the login. Only signing in again fixes it. */
     data class AuthFailed(val reason: String) : ConnectionState
 }
 
-open class HaException(message: String) : Exception(message)
+open class HaException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 class NotConnectedException : HaException("Not connected to Home Assistant")

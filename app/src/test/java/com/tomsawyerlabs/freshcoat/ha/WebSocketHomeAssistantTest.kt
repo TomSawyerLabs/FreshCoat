@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -17,12 +18,14 @@ import kotlinx.serialization.json.jsonPrimitive
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
 import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
+import java.net.UnknownHostException
 
 class WebSocketHomeAssistantTest {
     private val server = MockWebServer()
@@ -149,4 +152,38 @@ class WebSocketHomeAssistantTest {
         val states = withTimeout(10_000) { ha.states.first { it.isNotEmpty() } }
         assertEquals("on", states.getValue("light.a").state)
     }
+
+    @Test
+    fun `checkNow retries at once, cutting the wait short`() {
+        val refusals = 4
+        repeat(refusals) { server.enqueue(MockResponse(code = 503)) }
+        withHa(strictHa()) { ha ->
+            ha.start()
+            // Left alone, four failures wait 1 + 2 + 4 + 8 s.
+            withTimeout(5_000) {
+                while (ha.connection.value != ConnectionState.Connected) {
+                    ha.checkNow()
+                    delay(50)
+                }
+            }
+        }
+        assertEquals(refusals + 1, server.requestCount)
+    }
+
+    @Test
+    fun `says when the name doesn't resolve`() = runBlocking {
+        val noDns = OkHttpClient.Builder().dns { throw UnknownHostException("Unable to resolve host \"$it\"") }.build()
+        val base = "http://ha.example/".toHttpUrl()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val ha = WebSocketHomeAssistant(base, AccessTokens(HaAuth(noDns), base, "refresh"), noDns, scope)
+        try {
+            ha.start()
+            val lost = withTimeout(5_000) { ha.connection.first { it is ConnectionState.Disconnected } }
+            assertEquals(ConnectionState.Disconnected("Unable to resolve host \"ha.example\"", noSuchHost = true), lost)
+        } finally {
+            ha.stop()
+            scope.cancel()
+        }
+    }
+
 }

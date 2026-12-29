@@ -8,7 +8,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -36,6 +36,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import java.net.UnknownHostException
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -44,7 +45,7 @@ import java.util.concurrent.ConcurrentHashMap
  * One connection at a time. It authenticates, subscribes to the watched
  * entities with `subscribe_entities` (compressed state deltas), pings every
  * [PING_MS], and on any failure drops every pending request, waits (1 s,
- * doubling to 30 s) and starts again. A fresh subscription always starts from
+ * doubling to 10 s, or until [checkNow]) and starts again. A fresh subscription always starts from
  * an empty state map, so a reconnect can't leave stale entities behind. A
  * refused subscription counts as a failure: without it every entity would look
  * offline on a connection that otherwise works.
@@ -78,6 +79,9 @@ class WebSocketHomeAssistant(
     @Volatile private var socket: WebSocket? = null
     private var loop: Job? = null
 
+    /** [checkNow] asked. Taken by whichever wait is running: the next ping's or the reconnect's. */
+    private val nudge = Channel<Unit>(Channel.CONFLATED)
+
     fun start() {
         check(loop == null) { "already started" }
         loop = scope.launch(confined) { run() }
@@ -86,6 +90,14 @@ class WebSocketHomeAssistant(
     fun stop() {
         loop?.cancel()
         socket?.close(1000, null)
+    }
+
+    /**
+     * The network came back or the tablet woke up: retry at once instead of
+     * waiting out the backoff, or, if connected, ask HA for a sign of life.
+     */
+    fun checkNow() {
+        nudge.trySend(Unit)
     }
 
     override fun watch(entityIds: Set<String>) {
@@ -190,12 +202,15 @@ class WebSocketHomeAssistant(
                 return
             } catch (e: Exception) {
                 Log.w(TAG, "connection lost", e)
-                _connection.value = ConnectionState.Disconnected(e.message ?: e.javaClass.simpleName)
+                _connection.value = ConnectionState.Disconnected(
+                    e.message ?: e.javaClass.simpleName,
+                    noSuchHost = generateSequence<Throwable>(e) { it.cause }.any { it is UnknownHostException },
+                )
             }
             failPending("Connection lost")
             socket = null
-            delay(backoff)
-            backoff = (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
+            val nudged = withTimeoutOrNull(backoff) { nudge.receive() } != null
+            backoff = if (nudged) MIN_BACKOFF_MS else (backoff * 2).coerceAtMost(MAX_BACKOFF_MS)
         }
     }
 
@@ -207,7 +222,7 @@ class WebSocketHomeAssistant(
     private sealed interface Incoming {
         data class Text(val text: String) : Incoming
 
-        data class Closed(val reason: String) : Incoming
+        data class Closed(val reason: String, val cause: Throwable? = null) : Incoming
     }
 
     /** One connection, from connect to failure. Throws when it ends. */
@@ -229,7 +244,7 @@ class WebSocketHomeAssistant(
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                    incoming.trySend(Incoming.Closed(t.message ?: t.javaClass.simpleName))
+                    incoming.trySend(Incoming.Closed(t.message ?: t.javaClass.simpleName, t))
                 }
             },
         )
@@ -237,10 +252,10 @@ class WebSocketHomeAssistant(
             // Only touched on [confined], so the subscriber and this loop never race.
             var subscription: Int? = null
             var lovelaceSubscription: Int? = null
-            var lastPong = System.currentTimeMillis()
+            val pongs = Channel<Unit>(Channel.CONFLATED)
             while (true) {
                 val message = when (val m = incoming.receive()) {
-                    is Incoming.Closed -> throw HaException(m.reason)
+                    is Incoming.Closed -> throw HaException(m.reason, m.cause)
                     is Incoming.Text -> Json.parseToJsonElement(m.text).jsonObject
                 }
                 when (message["type"]?.jsonPrimitive?.content) {
@@ -293,16 +308,19 @@ class WebSocketHomeAssistant(
                         }
                         launch {
                             while (true) {
-                                delay(PING_MS)
-                                if (System.currentTimeMillis() - lastPong > PING_MS + PONG_GRACE_MS) {
+                                withTimeoutOrNull(PING_MS) { nudge.receive() }
+                                pongs.tryReceive()
+                                sendWithId(ws, buildJsonObject { put("type", JsonPrimitive("ping")) })
+                                // Timed from this ping, not from the last pong: a tablet that
+                                // slept in between would drop a connection that still works.
+                                if (withTimeoutOrNull(PONG_GRACE_MS) { pongs.receive() } == null) {
                                     incoming.trySend(Incoming.Closed("no answer to ping"))
                                     return@launch
                                 }
-                                sendWithId(ws, buildJsonObject { put("type", JsonPrimitive("ping")) })
                             }
                         }
                     }
-                    "pong" -> lastPong = System.currentTimeMillis()
+                    "pong" -> pongs.trySend(Unit)
                     "event" -> {
                         val id = message["id"]?.jsonPrimitive?.intOrNull
                         if (id != null && id == subscription) {
@@ -340,7 +358,7 @@ class WebSocketHomeAssistant(
     private companion object {
         const val TAG = "FreshCoat/HA"
         const val MIN_BACKOFF_MS = 1_000L
-        const val MAX_BACKOFF_MS = 30_000L
+        const val MAX_BACKOFF_MS = 10_000L
         const val PING_MS = 20_000L
         const val PONG_GRACE_MS = 10_000L
     }

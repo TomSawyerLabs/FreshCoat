@@ -13,7 +13,10 @@ import com.tomsawyerlabs.freshcoat.ha.HomeAssistant
 import com.tomsawyerlabs.freshcoat.ha.SavedLogin
 import com.tomsawyerlabs.freshcoat.ha.TokenStore
 import com.tomsawyerlabs.freshcoat.ha.WebSocketHomeAssistant
+import com.tomsawyerlabs.freshcoat.ha.defaultNetwork
+import com.tomsawyerlabs.freshcoat.kiosk.AccessStore
 import com.tomsawyerlabs.freshcoat.kiosk.PinHash
+import com.tomsawyerlabs.freshcoat.kiosk.TabletAccess
 import com.tomsawyerlabs.freshcoat.update.UpdateState
 import com.tomsawyerlabs.freshcoat.update.Updater
 import kotlinx.coroutines.CancellationException
@@ -23,11 +26,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
@@ -82,15 +88,32 @@ class AppController(private val context: Context) {
     private val _adminUntil = MutableStateFlow<Long?>(null)
     val adminUntil: StateFlow<Long?> = _adminUntil.asStateFlow()
 
+    private val accessStore = AccessStore(context)
+    private var savedAccess: TabletAccess? = null
+
+    /**
+     * How this tablet is locked down and the PIN that unlocks it: from the
+     * config while there is one, and otherwise as it last was, so the lock
+     * holds and the PIN works on a tablet that starts with no network.
+     */
+    val access: TabletAccess?
+        get() = (_state.value as? AppState.Ready)?.let { TabletAccess(it.profile, it.config.admin) } ?: savedAccess
+
     private var session: WebSocketHomeAssistant? = null
     private var sessionJobs = mutableListOf<Job>()
     private var updateJobs = listOf<Job>()
+
+    /** Whether the tablet has any network at all. */
+    val networkUp: StateFlow<Boolean> = defaultNetwork(context)
+        .onEach { up -> if (up) checkConnection() }
+        .stateIn(scope, SharingStarted.Eagerly, true)
 
     fun start() {
         val saved = tokenStore.load()
         if (saved == null) {
             _state.value = AppState.SignedOut(null)
         } else {
+            savedAccess = accessStore.load()
             startSession(saved.baseUrl.toHttpUrl(), saved.refreshToken, null)
         }
     }
@@ -99,9 +122,14 @@ class AppController(private val context: Context) {
         val now = System.currentTimeMillis()
         _lastTouch.value = now
         _adminUntil.value?.let { until ->
-            val ready = _state.value as? AppState.Ready ?: return
-            if (until > now) _adminUntil.value = now + ready.config.admin.unlockMinutes * 60_000L
+            val admin = access?.admin ?: return
+            if (until > now) _adminUntil.value = now + admin.unlockMinutes * 60_000L
         }
+    }
+
+    /** Finds out now whether HA is there; for when the tablet wakes or gets a network. */
+    fun checkConnection() {
+        session?.checkNow()
     }
 
     /** Finishes a login: [tokens] came from [HaAuth.exchangeCode]. */
@@ -113,10 +141,16 @@ class AppController(private val context: Context) {
 
     fun signOut() {
         stopSession()
-        tokenStore.clear()
+        forgetLogin()
         adminExpiry?.cancel()
         _adminUntil.value = null
         _state.value = AppState.SignedOut(null)
+    }
+
+    private fun forgetLogin() {
+        tokenStore.clear()
+        accessStore.clear()
+        savedAccess = null
     }
 
     /** Fetches the site config again (after editing it in HA). */
@@ -126,18 +160,18 @@ class AppController(private val context: Context) {
         scope.launch { loadConfig(ha) }
     }
 
-    /** Checks [pin] against the config's hash. Slow (PBKDF2), so it runs off the UI thread. */
+    /** Checks [pin] against [access]'s hash. Slow (PBKDF2), so it runs off the UI thread. */
     suspend fun checkPin(pin: String): Boolean {
-        val ready = _state.value as? AppState.Ready ?: return false
-        return withContext(Dispatchers.Default) { PinHash.parse(ready.config.admin.pinHash).matches(pin) }
+        val admin = access?.admin ?: return false
+        return withContext(Dispatchers.Default) { PinHash.parse(admin.pinHash).matches(pin) }
     }
 
     /** Checks [pin]; true unlocks the tablet for an admin. */
     suspend fun tryUnlock(pin: String): Boolean {
-        val ready = _state.value as? AppState.Ready ?: return false
+        val admin = access?.admin ?: return false
         val ok = checkPin(pin)
         if (ok) {
-            _adminUntil.value = System.currentTimeMillis() + ready.config.admin.unlockMinutes * 60_000L
+            _adminUntil.value = System.currentTimeMillis() + admin.unlockMinutes * 60_000L
             adminExpiry?.cancel()
             adminExpiry = scope.launch {
                 // touched() moves the deadline while the admin uses FreshCoat.
@@ -188,7 +222,7 @@ class AppController(private val context: Context) {
             ha.connection.collect {
                 if (it is ConnectionState.AuthFailed) {
                     stopSession()
-                    tokenStore.clear()
+                    forgetLogin()
                     _state.value = AppState.SignedOut("Home Assistant refused this tablet's login: sign in again.")
                 }
             }
@@ -214,6 +248,7 @@ class AppController(private val context: Context) {
             val previous = _state.value as? AppState.Ready
             val updater = previous?.updater?.takeIf { previous.config.update == config.update }
                 ?: Updater(context, http, config.update.pinUrl).also { startUpdates(it, config) }
+            savedAccess = TabletAccess(profile, config.admin).also(accessStore::save)
             _state.value = AppState.Ready(ha, config, profile, user, updater)
         } catch (e: CancellationException) {
             throw e
